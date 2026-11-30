@@ -6,11 +6,11 @@ import {MockERC20} from "./mocks/MockERC20.sol";
 import {MockFOTERC20} from "./mocks/MockFOTERC20.sol";
 import {MockMintOnTransferERC20} from "./mocks/MockMintOnTransferERC20.sol";
 import {MockSenderFeeERC20} from "./mocks/MockSenderFeeERC20.sol";
-
+import {MockTimelock} from "./mocks/MockTimelock.sol";
 import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
 import {DualPoolAdminModule} from "../src/core/DualPoolAdminModule.sol";
 import {DualPoolUserModule} from "../src/core/DualPoolUserModule.sol";
-
+import {DualPoolStakingAdmin} from "../src/governance/DualPoolStakingAdmin.sol";
 import {Constants} from "./utils/Constants.sol";
 import {Pool} from "../src/StakeTypes.sol";
 
@@ -20,6 +20,9 @@ abstract contract BaseTest is Test, Constants {
     DualPoolStaking public core;
     DualPoolAdminModule public adminModule;
     DualPoolUserModule public userModule;
+
+    MockTimelock timelockGov = new MockTimelock();
+    MockTimelock timelockSuper = new MockTimelock();
 
     address deployer = makeAddr("deployer");
     address alice = makeAddr("alice");
@@ -42,6 +45,18 @@ abstract contract BaseTest is Test, Constants {
         core.setOperator(ops, true);
         ADMIN_ROLE = core.ADMIN_ROLE();
         OPERATOR_ROLE = core.OPERATOR_ROLE();
+        vm.stopPrank();
+    }
+
+    function _deployWithFacade() internal returns (DualPoolStaking newCore, DualPoolStakingAdmin facade) {
+        vm.startPrank(deployer);
+        newCore = new DualPoolStaking(address(tokenA), address(tokenB), CAP, 24 hours);
+        facade = new DualPoolStakingAdmin(address(newCore), address(timelockGov), address(timelockSuper));
+        newCore.setAdminModule(address(adminModule));
+        newCore.setUserModule(address(userModule));
+        newCore.setAdmin(address(facade), true);
+        newCore.setOperator(ops, true);
+        newCore.transferSuperAdmin(address(facade));
         vm.stopPrank();
     }
 

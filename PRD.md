@@ -1,5 +1,24 @@
-# ERC20 (Staking) 协议需求规格说明书 v1.1.10
+# ERC20 (Staking) 协议需求规格说明书 v1.1.12
 
+> **v1.1.12 修订说明（2026-11-27）**
+>
+> - **§8.1**：澄清 `FacadeExecuted` 的原子性语义——与 Solidity 事件标准行为一致，当后续 Core 调用 revert 时该事件会一并回滚；移除"调用意图在 revert 后仍保留"的要求。失败意图的追踪改由 TimelockController 自身的 `CallScheduled` / `CallExecuted` / `CallCancelled` 事件链承担（与 Aave / Compound / OZ Governor 生态的标准监控模型对齐）。facade 严禁使用 try/catch 吞掉 Core 的 revert，以避免破坏 Timelock 的状态机。
+> - **§4.5**：重锚章节更名并补齐实现级约束——分支优先级（`rawRate == 0` 必须先于正速率分支，禁止先写 `rate = rawRate` 再校验）、无预算行为（`NoRewardBudget`）、活跃窗重锚不得改变剩余时长、微排放会提前结束窗口、活跃窗正速率分支不改 `periodFinish` / `lastUpdateTime`、忽略 `rewardDurationX`、`remainingTime` 上界归纳、微排放单位前提。
+> - **§6.2**：`reanchorRewardsX` 明确无预算回滚、活跃窗不能选时长、微排放对结束时间的影响与事件区分。
+> - **§7.2**：暂停期由重锚创建或修改的窗口在 unpause 时同样只平移一次。
+> - **§8.1 / §8.2**：新增 `RewardReanchored` 事件与 `NoRewardBudget` 错误。
+> - **§10.4**：F02 补充活跃窗口重锚验收项。
+> - **§10.5**：文档项补充活跃窗降速与结束时间前移的用户披露。
+>
+> **v1.1.11 修订说明（2026-11-25）**
+>
+> - **§2.1.1**：补齐治理门面与 Timelock 的收口要求——Timelock 自身 `admin` / `DEFAULT_ADMIN_ROLE`、proposer / canceller / executor 配置、门面构造不变量、门面包装边界（超级锁与常规 wrapper 的关系）、`ADMIN_ROLE` 单例。
+> - **§6.2**：明确 `cancelRewardScheduleX` + `scheduleRewardsX` 同 batch 组合的边界与披露要求。
+> - **§7.1**：状态矩阵补充 `claimFees`、`resolveBadDebt`、`rebalanceBudgets`（独立为"仅搬预算"行）、参数 setters、超级治理入口、`forceShutdownFinalize` 行；拆原"预算调拨"行以反映 `rebalanceBudgets` 在 Emergency/Shutdown 下仍按 ≥48h 可达。
+> - **§7.6**：补充 `recoverToken` 收款地址约束。
+> - **§8.1**：新增治理门面事件 `FacadeDeployed` / `FacadeExecuted`。
+> - **§10.5**：补充 Timelock 自身管理权、角色成员数量、门面构造、收款地址、治理监控与签名者独立性的上线阻断项。
+>
 > **v1.1.10 修订说明（2026-11-24）**
 >
 > - **§6.2**：明确 `cancelRewardScheduleA/B` **不要求 badDebt 清零**（紧急止血语义：只改 rate/finish/lastUpdate，不移动资金）；`availableRewards == 0` 但 `periodFinish > effectiveTime` 时仍允许执行（`remainingBudget = 0`）；无活跃窗口回滚 `NoActiveWindow`。
@@ -155,6 +174,16 @@
    * `transferOwnership`：仅 `DEFAULT_ADMIN_ROLE` 可调用，并调用内部 `_transferOwnership`，避免父合约 `onlyOwner` 被重复检查。
    * `transferSuperAdmin(address)`：新增函数，原子完成 `DEFAULT_ADMIN_ROLE` 与 `Ownable` owner 的交接；拒绝零地址与自转让；不迁移 `ADMIN_ROLE` / `OPERATOR_ROLE` 持有者。
    以上覆盖入口必须共享重入锁，不能经 48h 常规 wrapper 绕过 72h 超级路径；不得直接放弃最后治理控制权。治理门面不提供通用任意调用 wrapper。部署者完成模块、参数和角色交接后撤销临时权限。
+
+6. **Timelock 自身管理权收口（强制）**：两个 `TimelockController` 构造时 `admin` 必须传 `address(0)`，启用 self-administration；若初始化阶段临时授予了 `DEFAULT_ADMIN_ROLE`，上线前必须全部 renounce。部署检查须在链上断言每把锁的 `DEFAULT_ADMIN_ROLE` 仅由锁自身持有（`getRoleMemberCount(DEFAULT_ADMIN_ROLE) == 1` 且成员为锁地址），`minDelay` 分别 ≥48h / ≥72h。标准 Timelock 允许经自身治理调用 `updateDelay`，因此该断言是**上线阻断项**，不是一次性部署检查；运行期须持续监控 `MinDelayChange` 与锁的角色变化。
+
+7. **proposer / canceller / executor 配置（强制）**：OZ `TimelockController` 构造时会把每个 proposer 同时授予 `CANCELLER_ROLE`。生产必须显式决策并文档化：① 是否保留 proposer 自带取消权；② 若拆出独立 guardian canceller，须在构造后 `revokeRole(CANCELLER_ROLE, proposer)` 并单独授予；③ `EXECUTOR_ROLE` 建议授予 `address(0)` 以开放执行（任何人可在延迟届满后执行），或授予独立 keeper；不得留空导致治理无法执行。proposer / executor 与治理多签的对应关系须在上线文档中列明。
+
+8. **治理门面构造不变量（强制）**：`DualPoolStakingAdmin(core, timelockGovernance, timelockSuper)` 必须校验 `core != address(0)`、`timelockGovernance != address(0)`、`timelockSuper != address(0)`、`timelockGovernance != timelockSuper`，且三个地址 `code.length > 0`；三者均为 `immutable`。任一条件不满足时构造回滚。`timelockGovernance` 必须同时以 `public immutable` 暴露 getter，供 Core 的 `resolveBadDebt` 绑定 payer（§7.5）。
+
+9. **门面包装边界（强制）**：门面只包装 Core 的受控入口，**不提供通用任意调用 wrapper、不持有资金、不代持授权、不是 Ownable、不可升级**。`onlyGovernanceTimelock` 仅接受 `timelockGovernance`；`onlySuperTimelock` 仅接受 `timelockSuper`。**常规锁不得调用任何超级 wrapper。** 关于 `timelockSuper` 是否同时允许调用常规 wrapper，由部署决策显式写入上线文档：若允许，实现须为 `msg.sender == timelockGovernance || msg.sender == timelockSuper`；若不允许，超级治理执行常规操作也须经 48h 锁调度。两种选择都不得削弱 72h 档的独立审计与监控。
+
+10. **`ADMIN_ROLE` 单例（强制）**：Core 的 `ADMIN_ROLE` 只能授予治理门面**一个**地址，`DEFAULT_ADMIN_ROLE` 与 `Ownable owner` 同理。`resolveBadDebt` 的 payer 绑定依赖 `msg.sender`（门面）的 `timelockGovernance()` getter；若存在第二个 `ADMIN_ROLE` 持有者，它可以实现不同 getter 把 payer 指向任意已给 Core 授权过的地址。部署与运行监控须断言 `getRoleMemberCount(ADMIN_ROLE) == 1` 且成员为门面，`getRoleMemberCount(DEFAULT_ADMIN_ROLE) == 1` 且成员为门面，`owner() == 门面` 且无 pending owner。
 
 > **关键操作 Timelock 要求（与上表一致，延迟在 Timelock 层落实）**
 > * **0h (立即生效)**：`pause()`、`enableEmergencyMode()`、`fundRewardsA/B`及兼容的 `notifyRewardAmount*(amount, 0)`；注资不代表奖励周期开始。
@@ -606,25 +635,35 @@ function _updateWADP(
 
 > **舍入方向（实现约束）**：WADP 必须使用 **Ceil**（`PoolBWadpLib`）。Floor 会使 `stakeTimestampB` 偏旧、`holdingDuration = now - stakeTimestampB` 偏大，有利于用户、不利于协议费率阶梯。
 
-### 4.5 空池 / 过期窗口重锚（`RewardReanchorLib`）
+### 4.5 奖励窗口重锚（活跃 / 过期 / 微排放）
 
-所有重锚先按 §4.1 完整结算旧排期，再使用 `T = _effectiveTime()`。`remainingTime = max(periodFinishX - T, 0)`；新排期统一设置 `lastUpdateTimeX = T`、`periodFinishX = T + duration`。不得在暂停中用真实时间替换 `T`。
+所有重锚先按 §4.1 完整结算旧排期，再使用 `T = _effectiveTime()`。`remainingTime = max(periodFinishX - T, 0)`。**优先级 1/3 建立或重设窗口时**统一设置 `lastUpdateTimeX = T`、`periodFinishX = T + duration`；**优先级 2（活跃窗正速率）不修改 `periodFinishX` 与 `lastUpdateTimeX`**，只更新 `rewardRateX`。不得在暂停中用真实时间替换 `T`。
+
+`reanchorRewardsX` **忽略** `rewardDurationX`（该默认值仅供 `scheduleRewardsX(0)` 使用）；它不接收时长参数，时长由下方分支算法唯一确定。实现不得复用 `scheduleRewardsX` 中读取默认时长的路径。
 
 仅允许经 **≥48h Timelock** 的治理 `scheduleRewardsA/B`、`reanchorRewardsA/B` 或取消排期入口修改周期。首笔 `stakeA/stakeB`、复投进入空B池、普通注资、罚金/没收回流、`rebalanceBudgets` 调入及 `resolveBadDebt` 剩余款均不隐式重排；Operator不能通过上述路径改变已注入预算的发放速度。空池不消耗预算，新用户只按原速率参加剩余窗口；窗口过期后等待治理重锚。
 
-| 条件 | 行为 |
-| --- | --- |
-| 治理显式重排活跃窗口，且 `remainingTime > 0` | `rawRate = availableRewards / remainingTime`，`rate = min(rawRate, MAX_REWARD_RATE_X)`；正速率保留原结束时间 |
-| 治理重排时活跃窗预算小到 `rawRate == 0` | 允许微排放：`rate = 1 wei/秒`、`duration = availableRewards / rate`，按T重设结束时间与锚点，保证不超预算 |
-| 治理重锚时 `remainingTime == 0` 且 `availableRewards > 0` | 按下述过期窗算法建立新排期 |
-| 无预算 | 不重锚，不开启零预算排期 |
+| 优先级 | 条件 | 行为 |
+| --- | --- | --- |
+| 0 | 目标池 `availableRewards == 0` | 回滚 `NoRewardBudget`（不重锚、不开启零预算排期，**不得静默成功**） |
+| 1 | `remainingTime > 0` 且 `rawRate = availableRewards / remainingTime == 0` | **微排放**：`rate = 1 wei/秒`、`duration = availableRewards`，按 `T` 重设 `lastUpdateTimeX = T`、`periodFinishX = T + duration`，保证不超预算。窗口结束时间可能**早于**原 `periodFinish` |
+| 2 | `remainingTime > 0` 且 `rawRate > 0` | `rate = min(rawRate, MAX_REWARD_RATE_X)`；**保留原 `periodFinishX` 与 `lastUpdateTimeX`**，只写 `rewardRateX`；clamp 产生的 leftover 留在 `availableRewardsX` |
+| 3 | `remainingTime == 0` 且 `availableRewards > 0` | 按下述过期窗算法建立新排期（含微量分支） |
+
+> **分支优先级（强制）**：必须先判定 `rawRate == 0` 再进入正速率分支。严禁写成 `rate = rawRate` 后仅依赖"`rate > 0`"断言回滚——该写法在预算小于剩余秒数时会把合法的小额预算永久拒绝，违背微排放语义。先判零、再 clamp，是唯一允许的求值顺序。
+
+> **活跃窗重锚不改变剩余时长（明确）**：分支 2 的 `duration` 恒等于 `remainingTime`，分支 1 的 `duration` 恒等于 `availableRewards`（且必然小于 `remainingTime`）。治理**不能**通过 `reanchorRewardsX` 延长或主动缩短活跃窗口；需要改变窗口时长或重新选周期时，必须先 `cancelRewardScheduleX` 再 `scheduleRewardsX`（受 §6.2 同 batch 边界约束）。前端与治理 runbook 不得把 `reanchorRewardsX` 描述为"重新排期"。
+
+> **`remainingTime` 上界（归纳）**：`remainingTime <= MAX_REWARD_DURATION` 由以下三条共同保证——`scheduleRewardsX` 的时长上限、unpause 平移不改变剩余长度、重锚微排放只会缩短窗口。因此分支 1/3 产生的 `duration` 亦有界，`rate × duration`、事件字段与 headroom 计算不会出现无界值。
+
+> **微排放单位前提**：过期窗算法中的 `if B < MIN_REWARD_DURATION` 是把 token 数额（wei）与秒数直接比较，仅在 `rate = 1 wei/秒` 时等价（`B wei` 恰可排放 `B` 秒）。不得在改变微排放速率后沿用该比较；若未来引入不同速率，应改为按速率换算后再比较。
 
 **共同排期不变量（强制）：**
 
 ```text
 0 < rewardRateX <= MAX_REWARD_RATE_X
 rewardRateX * (periodFinishX - lastUpdateTimeX) <= availableRewardsX
-lastUpdateTimeX == T                  // 新排期建立时
+lastUpdateTimeX == T                  // 优先级 1/3 建立或重设窗口时；优先级 2 由完整 catch-up 保证
 ```
 
 以上约束适用于新建立的排期及其正常足额计提。若既有或异常排期已经欠预算，仍须按 §4.1 登记完整pending与badDebt，不能用排期预算断言回滚这部分债权结算；建立下一份排期前再恢复上述约束。因cap不能排完的预算、整秒/整除余数留在 `availableRewards`，等待后续治理排期或重锚；不属于已经发出的用户奖励。
@@ -666,6 +705,8 @@ $$
 该公式限制每秒TokenB排放量，不能据此声称实际用户APR不超过200%；B池实际本金、A/B计价关系另行影响收益展示。
 
 治理重锚超过速率上限时clamp并保留余额；显式指定时长的治理排期仍可因超cap回滚。新速率仅以完整结算后的`availableRewards`为资金基数，旧周期leftover已包含其中，不得再相加；注资与排期接口按§6.2分离。
+
+> **事件区分（强制）**：`reanchorRewardsX` 不得复用 `RewardScheduled`。必须发出 `RewardReanchored(Pool indexed pool, bool wasActive, uint256 duration, uint256 newRate, uint256 time, uint256 periodFinish)`，其中 `wasActive = remainingTime > 0`，使索引器与监控能区分"新建排期"与"重锚"，并单独统计降速与结束时间前移。`scheduleRewardsX` 继续使用 `RewardScheduled`，两者不得混用。
 
 ### 4.6 FOT（Fee-On-Transfer）税费承担原则
 
@@ -1233,7 +1274,9 @@ emit RewardScheduled(Pool.X, effectiveDuration, newRate, T, periodFinishX);
 
 > **`MAX_REWARD_RATE_X` 上界**：须使用部署时一次性写入的 **`maxTotalSupplyBForRewardRateCap`**（见§3.1）按附录公式推导，禁止使用运行时`rewardTokenB.totalSupply()`。旧周期leftover及carryStranded已包含在available，不再重复相加，也不重复增加available；已确权pending不能重新排期。
 
-`reanchorRewardsA/B()`同属≥48h治理，仅Normal/Paused可用，先完整结算两池并确认两池badDebt清零及B物理覆盖正常，再按§4.5保留的活跃窗口或过期窗口算法处理现有预算；活跃窗按原remainingTime重算，rawRate为0时使用原1 wei/秒微排放，过期窗按ceil选时长后重新floor速率。该入口中的微排放可短于1天，是显式schedule周期下限的既有例外，不改变治理等待期限。`cancelRewardScheduleA/B()`仅Normal/Paused可用，先完整结算，再将rate设0、finish与lastUpdate设T，未确权预算保留available。**不要求 badDebt 清零**——cancel 不移动任何资金、不新增任何排放承诺，坏债时反而更需要立即停止排放以防止继续 accrue（与 §10.3 显式列举的 recover/rebalance 阻断策略一致）。**当 `availableRewards == 0` 但周期仍活跃（`periodFinish > _effectiveTime()`）时允许执行**，event `RewardScheduleCancelled` 的 `remainingBudget = 0`；仅当 `periodFinish ≤ _effectiveTime()` 时（无活跃排放承诺可取消）回滚 `NoActiveWindow`。三种排期入口均不得由用户路径、Operator、注资或回流预算间接调用。
+`reanchorRewardsA/B()`同属≥48h治理，仅Normal/Paused可用，先完整结算两池并确认两池badDebt清零及B物理覆盖正常，再按§4.5保留的活跃窗口或过期窗口算法处理现有预算；活跃窗按原remainingTime重算，rawRate为0时使用原1 wei/秒微排放，过期窗按ceil选时长后重新floor速率。该入口**忽略**`rewardDurationX`、不接收时长参数；**目标池`availableRewards == 0`时回滚`NoRewardBudget`**；**活跃窗口重锚不得改变剩余时长**（只能保持原`remainingTime`或在预算不足时缩短），需要改变时长须先`cancelRewardScheduleX`再`scheduleRewardsX`。该入口中的微排放可短于1天，是显式schedule周期下限的既有例外，且会**提前结束**活跃窗口（`periodFinish` 从 `T+remainingTime` 变为 `T+budget`），前端与公告须披露；不改变治理等待期限。成功时发出 `RewardReanchored`（见§8.1），不得复用 `RewardScheduled`。`cancelRewardScheduleA/B()`仅Normal/Paused可用，先完整结算，再将rate设0、finish与lastUpdate设T，未确权预算保留available。**不要求 badDebt 清零**——cancel 不移动任何资金、不新增任何排放承诺，坏债时反而更需要立即停止排放以防止继续 accrue（与 §10.3 显式列举的 recover/rebalance 阻断策略一致）。**当 `availableRewards == 0` 但周期仍活跃（`periodFinish > _effectiveTime()`）时允许执行**，event `RewardScheduleCancelled` 的 `remainingBudget = 0`；仅当 `periodFinish ≤ _effectiveTime()` 时（无活跃排放承诺可取消）回滚 `NoActiveWindow`。三种排期入口均不得由用户路径、Operator、注资或回流预算间接调用。
+
+> **同 batch `cancel + schedule` 的边界（明确）**：`cancelRewardScheduleX` 在活跃窗口也允许执行，取消后 `periodFinishX == T`；因此在同一 `Timelock.executeBatch` 内先 cancel 再 `scheduleRewardsX` 在技术上会绕过 §4.5 对活跃窗口 `remainingTime` 与速率 clamp 的约束，等价于任意重排。本规范将其定义为**治理显式重排授权**：允许，但必须满足——① 在上线文档与治理 runbook 中单列该路径；② 监控对同一交易内同池的 `RewardScheduleCancelled` 紧接 `RewardScheduled` 组合发出告警；③ 若治理选择严格模式，门面须在同一交易内对同一池拒绝 cancel 后立即 schedule（例如使用 transient storage 标记），迫使走 `reanchorRewardsX`。不得在不声明的情况下同时声称"活跃窗不得覆盖"又允许同 batch 绕过。
 
 重锚各分支均执行§4.5的最终候选headroom检查；取消窗口不建立新排放，不因无新窗口表示空间而失败。
 
@@ -1278,8 +1321,14 @@ function setMinClaimAmount(uint256 newAmount)
 | --- | --- | --- | --- | --- | --- |
 | stake / compound | ✅ | ❌ | ❌ | ❌ | ❌ |
 | fund / 兼容仅注资notify | ✅ | ❌ | ❌ | ❌ | ❌ |
-| 治理开启 / 取消 / 重排周期、预算调拨 | ⚠≥48h | ⚠≥48h，冻结时钟 | ❌ | ❌ | ❌ |
+| 治理开启 / 取消 / 重排周期 | ⚠≥48h | ⚠≥48h，冻结时钟 | ❌ | ❌ | ❌ |
+| rebalanceBudgets（仅搬预算，不改排期） | ⚠≥48h | ⚠≥48h | ⚠≥48h | ⚠≥48h | ⚠≥48h |
 | recoverToken（仅账本外盈余，无状态守卫） | ⚠≥48h | ⚠≥48h | ⚠≥48h | ⚠≥48h | ⚠≥48h |
+| claimFees | ⚠≥48h | ⚠≥48h，冻结时钟 | ❌ | ❌ | ❌ |
+| resolveBadDebt（仅补款，不改排期） | ⚠≥48h | ⚠≥48h | ⚠≥48h | ⚠≥48h | ⚠≥48h |
+| 参数 setters（§6.2 列举的 Admin setter） | ⚠≥48h | ⚠≥48h | ⚠≥48h | ⚠≥48h | ⚠≥48h |
+| 超级治理（`setUserModule` / `setAdminModule` / `setAdmin` / `setOperator` / `transferSuperAdmin`） | ⚠≥72h | ⚠≥72h | ⚠≥72h | ⚠≥72h | ⚠≥72h |
+| forceShutdownFinalize | ❌ | ❌ | ❌ | ❌ | ⚠≥48h，且满足 365 天宽限 / 1095 天旁路条件 |
 | withdraw / claim | ✅ | ❌ | ❌ | ❌ | ✅，忽略paused |
 | forceClaimAll | ✅，健康足额 / 坏账部分 | ❌ | ❌ | ❌ | ✅，可部分 |
 | emergencyWithdraw | ❌ | ❌ | ✅ | ✅ | ❌ |
@@ -1288,6 +1337,11 @@ function setMinClaimAmount(uint256 newAmount)
 | unpause | ❌ | ⚠≥48h且冷却完成 | ❌ | ❌ | ❌ |
 | enableEmergencyMode | ✅ | ✅ | ❌ | ❌ | ❌ |
 | shutdown | ❌ | ❌ | ⚠≥48h | ⚠≥48h | ❌ |
+
+> **治理入口的补充语义**：
+> - `resolveBadDebt` 只补款、不建立排期、不移动预算，因此不设状态守卫；Emergency / Shutdown 下仍需可用来修复坏账，但补款剩余进入 `availableRewardsB` 后在该状态下仅作为账面预算，不自动开启或重排周期。
+> - 参数 setters 不改变 `terminalRewardTime` 或任何奖励时钟，但终态下修改 `feeRecipient` 会改变 `claimFees` / `forceShutdownFinalize` 的收款去向，必须纳入监控。
+> - 超级治理入口（模块替换 / 角色变更 / `transferSuperAdmin`）在所有状态均按 ≥72h 路径可达；停机状态下替换模块必须重新核验 ABI 与存储布局兼容性，不得借超级路径恢复终态排放。
 
 > **状态覆写规则**：
 > 非Shutdown的Emergency状态下，`emergencyWithdrawA/B` 忽略 `paused`；进入Shutdown后改用普通清算退出入口，普通 `withdraw/claim/forceClaimAll` 忽略 `paused`。两种退出守卫不得同时生效。偿债及必要的治理维护按各自权限和安全条件执行，不能借此恢复终态排放。
@@ -1339,7 +1393,7 @@ unpauseAt = 0;
 
 function _restorePoolClock(PoolInfo storage pool, uint256 frozenAt, uint256 delta) internal {
     if (pool.periodFinish > frozenAt) {
-        // 包括暂停期间由治理按冻结点新建的排期；只平移有效窗口一次。
+        // 包括暂停期间由治理按冻结点新建的排期，以及 reanchorRewardsX 创建或重设的窗口（含微排放重锚）；只平移有效窗口一次。
         require(pool.lastUpdateTime == frozenAt, "CATCH_UP_INCOMPLETE");
         pool.periodFinish += delta;
         pool.lastUpdateTime += delta;
@@ -1495,8 +1549,10 @@ else if (token == address(rewardTokenB)) {
 
 FOTTransferLib.transferGross(IERC20(token), to, amount, maxTransferFeeBP, BASIS_POINTS);
 // 转后再次校验对应资产保护；TokenB必须仍覆盖完整required，不能用booked替代pending。
-emit TokenRecovered(token, to, amout);
+emit TokenRecovered(token, to, amount);
 ```
+
+> **收款地址约束（强制）**：`to` 除不得为 `address(0)` / Core 外，生产部署必须限制为 `feeRecipient`（国库）或经 ≥48h 治理维护的白名单地址。当前规范与既有合约仅校验"非零且非 Core"，这意味着被攻破或误操作的 Admin 可把盈余转至任意地址。§10.5 部署检查须核对 `feeRecipient`；在合约未强制 `to == feeRecipient` 前，监控必须对 `TokenRecovered.to != feeRecipient` 发出 P0 告警。后续版本建议把 `to == feeRecipient` 上升为合约级约束。
 
 > **`forceShutdownFinalize`** 清扫同样经 `FOTTransferLib.transferGross` 转至 `feeRecipient`。recover不重排、不改份额或预算；全部pending（含未settle债权和保守保留的orphan）均计入required，且TokenB须无badDebt。
 
@@ -1526,6 +1582,7 @@ event RewardForfeited(address indexed user, Pool indexed pool, uint256 forfeited
 event RewardNotified(Pool indexed pool, uint256 amount, uint256 duration, uint256 rate);
 event RewardsFunded(Pool indexed pool, address indexed sender, uint256 amount, uint256 received, uint256 currentTime);
 event RewardScheduled(Pool indexed pool, uint256 effectiveDuration, uint256 newRate, uint256 time, uint256 periodFinish);
+event RewardReanchored(Pool indexed pool, bool wasActive, uint256 duration, uint256 newRate, uint256 time, uint256 periodFinish);
 event RewardScheduleCancelled(Pool indexed pool, uint256 remainingBudget, uint256 at);
 event PoolCatchUpCranked(Pool indexed pool, uint256 lastUpdateTime, bool isCatchUp, uint256 currentTime);
 event BudgetRebalanced(Pool indexed from, Pool indexed to, uint256 amount, uint256 at);
@@ -1545,6 +1602,14 @@ event BadDebtResolvedTotal(uint256 totalRepaid, uint256 at);
 event InvariantViolated(uint256 actual, uint256 required, uint256 at);
 event InsufficientBudget(Pool indexed pool, uint256 shortfall, uint256 currentTime); 
 event TokenRecovered(address indexed token,address indexed to, uint256 amount);
+
+// ── 治理门面事件（DualPoolStakingAdmin）──────────────────────────────────
+// Core 事件中的 msg.sender 只会是门面地址，无法区分 48h / 72h 来源；
+// 门面必须额外发出 FacadeExecuted 以辅助索引器归因。
+// 注意：FacadeExecuted 与 Core 调用同属一笔交易的原子操作，
+// Core 调用 revert 时该事件会一并回滚；失败意图由 Timelock 事件链追踪（见 §8.1）。
+event FacadeDeployed(address indexed core, address indexed timelockGovernance, address indexed timelockSuper);
+event FacadeExecuted(bytes4 indexed selector, address indexed timelock, uint256 currentTime);
 
 // ── 参数变更事件 ──────────────────────────────────────────────────────────
 event FeeRecipientUpdated(address indexed oldAddr, address indexed newAddr, uint256 currentTime);
@@ -1567,6 +1632,18 @@ event MinEarlyExitAmountBUpdated(uint256 oldEarlyExitAmount, uint256 newEarlyExi
 `OutboundTransfer(address token,address to,uint256 grossAmount,uint256 netReceived)`沿用`FOTTransferLib`事件并纳入调用日志索引；`UserModuleUpdated`、`AdminModuleUpdated`、`SuperAdminTransferred` 及 AccessControl 角色事件沿用/新增既有风格 ABI。**`FeesClaimed` 的完整签名仍待核对既有 ABI，定稿前不得视为冻结；至少须记录 `(address indexed recipient, uint256 amount, uint256 at)` 三项信息。** 最小提前退出额、最大转账损耗等setter也须记录新旧值，不能只改状态而无可索引记录。
 
 **`EmergencyWithdrawn` 字段说明**：`principal` 为退回的本金（A 池为 TokenA wei，B 池为 TokenB wei）；`rewardsForfeited` 为该池上紧急退出前用户已计提、本次被清零的奖励（`userInfo*.rewards` 快照，A/B 均为对应池奖励代币 wei），供链下监控统计没收量。
+
+**治理门面事件**：`FacadeDeployed` 在门面构造时一次性触发，记录 `core` / `timelockGovernance` / `timelockSuper` 三元组，供索引器建立门面身份与两个 Timelock 的绑定。`FacadeExecuted` 在门面每个 wrapper 入口触发（必须在调用 Core **之前**），记录 `selector` 与 `timelock`（即 `msg.sender`），使链下可区分 48h / 72h 来源——Core 事件中的 `msg.sender` 只是门面地址，本身无法区分锁。
+
+**`FacadeExecuted` 原子性语义（强制）**：`FacadeExecuted` 与后续 Core 调用同属一笔交易的原子操作。**当 Core 调用 revert 时，`FacadeExecuted` 会一并回滚**，这与 EVM 原子性一致，并非实现缺陷。facade **严禁**使用 try/catch 吞掉 Core 的 revert，否则 Timelock 会把失败的提案错误地标记为 `Done`，造成治理状态机错位（治理系统认为提案已执行、但 Core 状态实际未变更）。
+
+**失败意图的追踪路径（强制）**：链下对"已提案但执行失败"的识别应依赖 TimelockController 自身的事件链，而非 facade 的 `FacadeExecuted`：
+
+* 监听两把 Timelock 的 `CallScheduled(target == facadeAddress, data)`，以 emitting 的 Timelock 地址区分 48h / 72h；
+* 匹配同一把 Timelock 的 `CallExecuted(id)` / `CallCancelled(id)` 以确定最终结果；
+* 若 `CallScheduled` 之后既无 `Executed` 也无 `Cancelled` 且已过 `minDelay`，则视为执行时 revert。
+
+该方案与 Aave / Compound / OZ Governor 生态的标准监控模型一致，其信息量严格多于 facade 自有的 `FacadeExecuted`（额外覆盖失败与取消路径）。监控与索引器不得把"无 `FacadeExecuted` 事件"解读为"facade 未被调用"——它也可能是 facade 被调用但 Core revert 导致事件回滚。
 
 ### 8.2 自定义错误定义
 
@@ -1642,6 +1719,7 @@ error NoStake();
 // ── 排期治理 / 预算调拨 ───────────────────────────────────
 error WindowActive();
 error NoActiveWindow();
+error NoRewardBudget();
 error InvalidRate();
 error UnderfundedSchedule();
 error RewardIndexCapacity();
@@ -1788,7 +1866,7 @@ error UnexpectedSenderDebit();
 | 项目 | 文档目标 | 当前状态 / 验收要求 |
 | --- | --- | --- |
 | F01 奖励取整 | §4.1/§4.2：每步保守预留，完整累计债权有覆盖 | 规范已修订，代码待修；3 wei质押、1 wei/秒、两次crank后应能提本并领取1 wei；普通金额A/B及多人退出回归须全部通过 |
-| F02 过期重锚 | §4.5：仅治理重锚，最终rate×duration不得超过预算 | 规范已修订，代码待修；100万B过期预算治理重锚不得产生0.634...B虚假坏账；不可整除、ceil/cap与微排放边界全部覆盖 |
+| F02 窗口重锚（活跃/过期） | §4.5：仅治理重锚，最终rate×duration不得超过预算 | 规范已修订，代码待修；100万B过期预算治理重锚不得产生0.634...B虚假坏账；不可整除、ceil/cap与微排放边界全部覆盖。**活跃窗**须覆盖：① `rawRate > 0` 时 clamp 到 MAX 且 `periodFinish`/`lastUpdateTime` 不变、leftover 留在 `availableRewards`；② `rawRate == 0` 时转 1 wei/s 微排放、`duration = budget`、`periodFinish` 前移；③ `availableRewards == 0` 时回滚 `NoRewardBudget`；④ 重锚不改变剩余时长（不可延长/主动缩短）；⑤ 忽略 `rewardDurationX`；⑥ emit `RewardReanchored(wasActive=true)` |
 | F03 暂停时钟 | §4.1/§4.5/§7.2：冻结时间、活跃窗口平移一次 | 规范已修订，代码待修；暂停前fund只增加预算、不重排；暂停中fund及兼容仅注资notify必须回滚且不改账本。暂停中治理调拨/排期或偿债余款后恢复，足额预算不得产生虚假坏账；过期/零窗口不重启，终态不恢复时钟 |
 | 长闲置与补款 | 活跃/过期完整catch-up；完整确权后补款不重复加pending | 31/100/365天场景；预算5、排放10后补5，用户应可兑付10，补款不得误成可回收excess |
 | F04 退出状态机 | §5/§7：Emergency与Shutdown退出守卫一致且可达 | 待实现/回归；Pause→Emergency→Shutdown（paused仍true）普通提款不再被paused阻断；B保持原Early/Mature规则；0h开关不因计提/余额异常失败，crank全状态可用。另覆盖Normal全退本金保留奖励→Emergency领取及零本金紧急退出回滚、债权不核销→治理转Shutdown后按原领取规则可达的轨迹 |
@@ -1820,19 +1898,33 @@ error UnexpectedSenderDebit();
 - [ ] 有签名者丢失/损坏的恢复流程（文档化并测试过）
 - [ ] Operator 多签不能同时持有 `ADMIN_ROLE` 或 `DEFAULT_ADMIN_ROLE`
 - [ ] Operator 地址与治理门面地址完全独立
+- [ ] 治理多签与运维多签的签名者集合独立（重叠比例上限已在治理章程中定义并核对）
 
 #### Admin 配置
 
 - [ ] Admin 地址是治理门面（`DualPoolStakingAdmin`）
 - [ ] 治理门面由 `TimelockController` 控制（常规 48h 延迟）
+- [ ] 48h Timelock 构造时 `admin == address(0)`（self-administration）；临时 admin 已全部 renounce
+- [ ] 链上断言 48h Timelock `getRoleMemberCount(DEFAULT_ADMIN_ROLE) == 1` 且成员为锁自身
+- [ ] 链上断言 48h Timelock `minDelay >= 48 hours`
 - [ ] Timelock 的 `proposer` / `executor` 由安全的治理多签控制
-- [ ] Timelock 的 `canceller` 配置合理（防止恶意取消）
+- [ ] Timelock 的 `canceller` 拆分策略已文档化并在链上核对（OZ 构造默认把 proposer 同时授予 `CANCELLER_ROLE`，如需独立 guardian 须 revoke 后单独授予）
+- [ ] `EXECUTOR_ROLE` 配置能保证 liveness（授予 `address(0)` 开放执行，或独立 keeper；不得留空）
+- [ ] 治理门面构造参数满足 §2.1.1：`core` / `timelockGovernance` / `timelockSuper` 均非零、互不相等、均有代码
+- [ ] `TimelockController` 的 `proposer` / `executor` 地址已在上线文档中列明并与多签配置核对
 
 #### DEFAULT_ADMIN 配置
 
 - [ ] `DEFAULT_ADMIN_ROLE` 是超级治理门面
 - [ ] 由 `TimelockController` 控制（超级 72h 延迟）
+- [ ] 72h Timelock 构造时 `admin == address(0)`（self-administration）；临时 admin 已全部 renounce
+- [ ] 链上断言 72h Timelock `getRoleMemberCount(DEFAULT_ADMIN_ROLE) == 1` 且成员为锁自身
+- [ ] 链上断言 72h Timelock `minDelay >= 72 hours`
+- [ ] Core `getRoleMemberCount(ADMIN_ROLE) == 1` 且成员为治理门面
+- [ ] Core `getRoleMemberCount(DEFAULT_ADMIN_ROLE) == 1` 且成员为治理门面
+- [ ] Core `owner() == 治理门面`，且不存在 pending owner（如用 two-step transfer）
 - [ ] 部署后转移所有权，deployer 撤销所有角色（`DEFAULT_ADMIN_ROLE`、`ADMIN_ROLE`、`Ownable` owner）
+- [ ] `DualPoolStakingAdmin` 的 `core` / `timelockGovernance` / `timelockSuper` 均为 immutable 且与链上配置一致
 
 #### 模块配置
 
@@ -1860,12 +1952,18 @@ error UnexpectedSenderDebit();
 - [ ] `badDebtA > 0` 或 `badDebtB > 0` 触发 P0 告警
 - [ ] `balanceB + badDebt < requiredB` 触发 P0 告警
 - [ ] Operator 多签交易实时监控
+- [ ] Core 角色事件：`RoleGranted` / `RoleRevoked`、`UserModuleUpdated` / `AdminModuleUpdated` / `SuperAdminTransferred` 触发告警
+- [ ] 两个 Timelock：`CallScheduled` / `CallExecuted` / `Cancelled` / `MinDelayChange` 触发告警
+- [ ] 门面：`FacadeExecuted` 按 `timelock` 索引，区分 48h / 72h 来源；**注意：revert 路径下 `FacadeExecuted` 不会落链**，失败意图须通过两把 Timelock 的 `CallScheduled(target == facade)` + 缺失的 `CallExecuted` / `CallCancelled` 组合识别（与 §8.1 "失败意图的追踪路径" 对齐）
+- [ ] `TokenRecovered.to != feeRecipient`（或白名单）触发 P0 告警（§7.6）
+- [ ] 同一交易内同池 `RewardScheduleCancelled` 紧接 `RewardScheduled` 的组合触发告警（§6.2 同 batch 边界）
 
 #### 文档与公告
 
 - [ ] 用户公告披露：FOT 税费由用户承担、Emergency 奖励冻结、Shutdown 清算规则
 - [ ] 前端展示：gross/net 金额、紧急模式状态、Timelock 延迟
 - [ ] 审计范围明确：覆盖所有入口、角色权限、资金路径
+- [ ] 上线文档写明以下治理决策：① 超级锁是否可调用常规 wrapper（§2.1.1 第 9 条）；② `cancel + schedule` 同 batch 的治理策略（§6.2）；③ `recoverToken` 收款地址白名单（§7.6）；④ proposer / canceller 拆分方案；⑤ executor liveness 选择；⑥ 活跃窗重锚的用户影响（可降速、微排放会提前结束窗口），前端须展示重锚后的 rate 与新的 `periodFinish`（§4.5 / §6.2）
 
 #### 最终验证
 
@@ -1873,4 +1971,7 @@ error UnexpectedSenderDebit();
 - [ ] 主网 fork 测试通过（真实 Token、真实治理调用链）
 - [ ] 部署脚本断言最终角色图（deployer 无角色、门面持有 `ADMIN_ROLE` / `DEFAULT_ADMIN_ROLE` / owner、Operator 多签持有 `OPERATOR_ROLE`）
 - [ ] 部署脚本断言所有参数、模块地址、国库地址
+- [ ] 部署脚本链上断言 `ADMIN_ROLE` / `DEFAULT_ADMIN_ROLE` 成员数量 == 1、两个 Timelock `DEFAULT_ADMIN_ROLE` 成员 == 锁自身、`minDelay`、`owner()`、门面 immutable 构造参数
+- [ ] 门面权限矩阵测试：非 Timelock 地址调用任何 wrapper 必须 revert；48h 锁调用 72h wrapper 必须 revert；72h 锁对常规 wrapper 的行为符合 §2.1.1 第 9 条的上线决策
+- [ ] 门面 ABI 中不存在通用任意调用入口（静态检查）
 - [ ] 独立审计完成（如适用）

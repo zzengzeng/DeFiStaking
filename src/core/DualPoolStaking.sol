@@ -196,29 +196,7 @@ contract DualPoolStaking is DualPoolRoles {
 
         _updateGlobal(pool);
 
-        IERC20 token = rewardTokenB;
-        uint256 payerBefore = token.balanceOf(msg.sender);
-        uint256 coreBefore = token.balanceOf(address(this));
-
-        token.safeTransferFrom(msg.sender, address(this), amount);
-
-        uint256 payerAfter = token.balanceOf(msg.sender);
-        uint256 coreAfter = token.balanceOf(address(this));
-
-        uint256 payerDeducted = payerBefore - payerAfter;
-        uint256 received = coreAfter - coreBefore;
-
-        if (payerDeducted != amount) {
-            revert PayerDeductionMismatch();
-        }
-
-        if (received > amount) {
-            revert ReceivedExceedsAmount();
-        }
-
-        if ((amount - received) * BASIS_POINTS > amount * maxTransferFeeBP) {
-            revert FeeExceedsCap();
-        }
+        uint256 received = _transferInMeasured(rewardTokenB, msg.sender, amount);
 
         PoolInfo storage p = _pool(pool);
         uint256 old = p.availableRewards;
@@ -258,6 +236,10 @@ contract DualPoolStaking is DualPoolRoles {
 
     function recoverToken(IERC20 token, address to, uint256 amount) external onlyRole(ADMIN_ROLE) nonReentrant {
         _delegateTo(adminModule, abi.encodeCall(IDualPoolAdminModule.recoverToken, (token, to, amount)));
+    }
+
+    function resolveBadDebt(address payer, uint256 amount) external onlyRole(ADMIN_ROLE) nonReentrant {
+        _delegateTo(adminModule, abi.encodeCall(IDualPoolAdminModule.resolveBadDebt, (payer, amount)));
     }
 
     function stakeA(uint256 amount) external nonReentrant {

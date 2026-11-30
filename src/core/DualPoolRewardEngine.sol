@@ -245,4 +245,25 @@ abstract contract DualPoolRewardEngine is DualPoolStorageLayout, Pausable {
     function _tokenBActual() internal view returns (uint256) {
         return rewardTokenB.balanceOf(address(this)) + poolA.badDebt + poolB.badDebt;
     }
+
+    function _transferInMeasured(IERC20 token, address payer, uint256 amount) internal returns (uint256 received) {
+        if (amount == 0) revert ZeroAmount();
+
+        uint256 payerBefore = token.balanceOf(payer);
+        uint256 vaultBefore = token.balanceOf(address(this));
+
+        token.safeTransferFrom(payer, address(this), amount);
+
+        uint256 payerAfter = token.balanceOf(payer);
+        uint256 vaultAfter = token.balanceOf(address(this));
+
+        uint256 debited = payerBefore - payerAfter;
+        received = vaultAfter - vaultBefore;
+
+        if (debited != amount) revert PayerDeductionMismatch();
+        if (received == 0 || received > amount) revert ReceivedExceedsAmount();
+
+        uint256 minReceived = Math.mulDiv(amount, BASIS_POINTS - maxTransferFeeBP, BASIS_POINTS, Math.Rounding.Ceil);
+        if (received < minReceived) revert FeeExceedsCap();
+    }
 }

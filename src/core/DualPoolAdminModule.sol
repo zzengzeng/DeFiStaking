@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+
 import {IDualPoolAdminModule} from "../interfaces/IDualPoolAdminModule.sol";
 
 import {DualPoolRewardEngine} from "./DualPoolRewardEngine.sol";
 import {Pool, PoolInfo} from "../StakeTypes.sol";
+
+import {IDualPoolStakingAdmin} from "../interfaces/IDualPoolStakingAdmin.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 contract DualPoolAdminModule is DualPoolRewardEngine, IDualPoolAdminModule {
@@ -11,10 +15,15 @@ contract DualPoolAdminModule is DualPoolRewardEngine, IDualPoolAdminModule {
     error InvalidRate();
     error UnderfundedSchedule();
     error RewardIndexCapacity();
+    error InvalidPayer();
+    error NoBadDebt();
 
     event RewardScheduled(
         Pool indexed pool, uint256 effectiveDuration, uint256 newRate, uint256 time, uint256 periodFinish
     );
+
+    event BadDebtResolved(Pool indexed pool, uint256 repayAmount, uint256 currentTime);
+    event BadDebtResolvedTotal(uint256 totalRepaid, uint256 currentTime);
 
     function setLockDuration(uint256 newLockDuration) external override {
         if (newLockDuration == 0 || newLockDuration > MAX_LOCK_DURATION) {
@@ -240,5 +249,40 @@ contract DualPoolAdminModule is DualPoolRewardEngine, IDualPoolAdminModule {
         _transferGross(token, to, amount);
 
         emit TokenRecovered(address(token), to, amount);
+    }
+
+    function resolveBadDebt(address payer, uint256 amount) external override {
+        address governancePayer = IDualPoolStakingAdmin(msg.sender).timelockGovernance();
+        if (payer != governancePayer || payer == address(0) || payer == address(this)) revert InvalidPayer();
+        if (amount == 0) revert ZeroAmount();
+
+        _updateGlobalA();
+        _updateGlobalB();
+
+        if (poolA.badDebt == 0 && poolB.badDebt == 0) revert NoBadDebt();
+
+        uint256 remaining = _transferInMeasured(rewardTokenB, payer, amount);
+        uint256 totalRepaid = 0;
+
+        if (remaining > 0 && poolA.badDebt > 0) {
+            uint256 repayA = Math.min(remaining, poolA.badDebt);
+            poolA.badDebt -= repayA;
+            remaining -= repayA;
+            totalRepaid += repayA;
+            emit BadDebtResolved(Pool.A, repayA, block.timestamp);
+        }
+
+        if (remaining > 0 && poolB.badDebt > 0) {
+            uint256 repayB = Math.min(remaining, poolB.badDebt);
+            poolB.badDebt -= repayB;
+            remaining -= repayB;
+            totalRepaid += repayB;
+            emit BadDebtResolved(Pool.B, repayB, block.timestamp);
+        }
+
+        if (totalRepaid > 0) emit BadDebtResolvedTotal(totalRepaid, block.timestamp);
+        if (remaining > 0) poolB.availableRewards += remaining;
+
+        _assertInvariantB();
     }
 }
