@@ -242,6 +242,14 @@ contract DualPoolStaking is DualPoolRoles {
         _delegateTo(adminModule, abi.encodeCall(IDualPoolAdminModule.resolveBadDebt, (payer, amount)));
     }
 
+    function reanchorRewards(Pool pool) external onlyRole(ADMIN_ROLE) nonReentrant {
+        _delegateTo(adminModule, abi.encodeCall(IDualPoolAdminModule.reanchorRewards, (pool)));
+    }
+
+    function forceShutdownFinalize() external onlyRole(ADMIN_ROLE) nonReentrant {
+        _delegateTo(adminModule, abi.encodeCall(IDualPoolAdminModule.forceShutdownFinalize, ()));
+    }
+
     function stakeA(uint256 amount) external nonReentrant {
         _delegateTo(userModule, abi.encodeCall(IDualPoolUserModule.stakeA, (amount)));
     }

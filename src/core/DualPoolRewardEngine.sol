@@ -62,6 +62,15 @@ abstract contract DualPoolRewardEngine is DualPoolStorageLayout, Pausable {
     error NoExcessTokenB();
     error ExceedsExcess();
 
+    error NoRewardBudget();
+
+    error NotShutdown();
+    error GracePeriodNotMet();
+    error StillStaked();
+    error UserLiabilitiesUnfunded();
+    error PrincipalADeficit();
+    error AlreadyFinalized();
+
     event InsufficientBudget(Pool indexed pool, uint256 shortfall, uint256 currentTime);
     event PoolCatchUpCranked(Pool indexed pool, uint256 lastUpdateTime, bool isCatchUp, uint256 currentTime);
 
@@ -99,6 +108,20 @@ abstract contract DualPoolRewardEngine is DualPoolStorageLayout, Pausable {
     event BudgetRebalanced(Pool indexed from, Pool indexed to, uint256 amt, uint256 time);
 
     event TokenRecovered(address indexed token, address indexed to, uint256 amount);
+
+    event RewardReanchored(
+        Pool indexed pool, bool wasActive, uint256 duration, uint256 newRate, uint256 time, uint256 newPeriodFinish
+    );
+
+    event OrphanTrimmed(Pool indexed pool, uint256 pendingBefore, uint256 pendingAfter, uint256 trimmed, uint256 time);
+
+    event ShutdownResidualSwept(
+        uint256 protectedB, uint256 bookResidual, uint256 sweep, uint256 writtenDown, uint256 time
+    );
+
+    event ResidualWrittenDown(uint256 amount, uint256 cumulative, uint256 time);
+
+    event ProtocolShutdownComplete(uint256 time);
 
     function _effectiveTime() internal view returns (uint256) {
         if (emergencyMode || shutdownMode) return terminalRewardTime;

@@ -29,6 +29,8 @@ abstract contract DualPoolStorageLayout {
     uint256 public constant CLAIM_COOLDOWN = 24 hours;
     uint256 public constant FEE_TIER_1 = 90 days;
     uint256 public constant FEE_TIER_2 = 180 days;
+    uint256 public constant SHUTDOWN_GRACE_PERIOD = 365 days;
+    uint256 public constant SHUTDOWN_DEADLOCK_BYPASS = 1095 days;
 
     uint256 public maxTotalSupplyBForRewardRateCap;
     uint256 public maxRewardRateA;
@@ -59,7 +61,9 @@ abstract contract DualPoolStorageLayout {
     uint256 public pausedAt;
     uint256 public unpauseAt;
     uint256 public shutdownAt;
+    bool public shutdownFinalized;
     uint256 public terminalRewardTime;
+    uint256 public writtenOffB;
 
     error ZeroAddress();
     error InvalidLockDuration();

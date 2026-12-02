@@ -28,6 +28,8 @@ interface IDualPoolStakingAdmin {
     function setMinEarlyExitAmountB(uint256 newMinEarlyExitAmountB) external;
 
     function resolveBadDebt(uint256 amount) external;
+    function reanchorRewards(Pool pool) external;
+    function forceShutdownFinalize() external;
 
     function setUserModule(address newModule) external;
     function setAdminModule(address newModule) external;

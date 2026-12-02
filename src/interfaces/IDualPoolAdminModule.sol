@@ -20,4 +20,6 @@ interface IDualPoolAdminModule {
     function rebalanceBudgets(Pool from, Pool to, uint256 amount) external;
     function recoverToken(IERC20 token, address to, uint256 amount) external;
     function resolveBadDebt(address payer, uint256 amount) external;
+    function reanchorRewards(Pool pool) external;
+    function forceShutdownFinalize() external;
 }

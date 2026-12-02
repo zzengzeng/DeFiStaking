@@ -83,6 +83,16 @@ contract DualPoolStakingAdmin is IDualPoolStakingAdmin {
         DualPoolStaking(core).resolveBadDebt(timelockGovernance, amount);
     }
 
+    function reanchorRewards(Pool pool) external onlyGovernanceTimelock {
+        _emitFacadeExecuted(IDualPoolStakingAdmin.reanchorRewards.selector);
+        DualPoolStaking(core).reanchorRewards(pool);
+    }
+
+    function forceShutdownFinalize() external onlyGovernanceTimelock {
+        _emitFacadeExecuted(IDualPoolStakingAdmin.forceShutdownFinalize.selector);
+        DualPoolStaking(core).forceShutdownFinalize();
+    }
+
     function setFeeRecipient(address newFeeRecipient) external onlyGovernanceTimelock {
         _emitFacadeExecuted(IDualPoolStakingAdmin.setFeeRecipient.selector);
         DualPoolStaking(core).setFeeRecipient(newFeeRecipient);

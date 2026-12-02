@@ -494,9 +494,8 @@ contract TestResolveBadDebt is BaseTest {
 
         govTimelock.scheduleBatch(batch.targets, batch.values, batch.payloads, batch.predecessor, batch.salt, minDelay);
 
-        bytes32 id = govTimelock.hashOperationBatch(
-            batch.targets, batch.values, batch.payloads, batch.predecessor, batch.salt
-        );
+        bytes32 id =
+            govTimelock.hashOperationBatch(batch.targets, batch.values, batch.payloads, batch.predecessor, batch.salt);
 
         assertTrue(govTimelock.isOperationPending(id));
         assertFalse(govTimelock.isOperationReady(id));

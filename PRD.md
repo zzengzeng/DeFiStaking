@@ -1,5 +1,13 @@
-# ERC20 (Staking) 协议需求规格说明书 v1.1.12
+# ERC20 (Staking) 协议需求规格说明书 v1.1.13
 
+> **v1.1.13 修订说明（2026-11-28）**
+>
+> - **§7.4**：`forceShutdownFinalize` 补齐实现级约束——门面 48h 接入、`feeRecipient` 零地址防护、幂等与"完成事件仅一次"语义、catch-up 不完整时先 crank、TokenA 盈余不参与清扫、orphan 裁剪前提、`protocolResidualWrittenDown` 策略显式化、跨池保守性、`shutdownAt` 不变量、FOT 清扫影响、真实时间宽限、`periodFinish` 语义。
+> - **§2.1.1**：48h 门面 wrapper 清单补充 `forceShutdownFinalize` / `claimFees` / `resolveBadDebt` / `reanchorRewards`。
+> - **§3.1**：新增 `SHUTDOWN_GRACE_PERIOD = 365 days`、`SHUTDOWN_DEADLOCK_BYPASS = 1095 days`。
+> - **§8.1 / §8.2**：新增 `OrphanTrimmed` 事件与 `NotShutdown` / `GracePeriodNotMet` / `StillStaked` / `UserLiabilitiesUnfunded` / `PrincipalADeficit` 错误；`BOOKED_EXCEEDS_PENDING` 统一映射到既有 `BookedRewardsExceedPending()`。
+> - **§10.4 / §10.5**：F06 补充验收项；文档项补充 finalize 后用户仍可退本/领奖的公告要求。
+>
 > **v1.1.12 修订说明（2026-11-27）**
 >
 > - **§8.1**：澄清 `FacadeExecuted` 的原子性语义——与 Solidity 事件标准行为一致，当后续 Core 调用 revert 时该事件会一并回滚；移除"调用意图在 revert 后仍保留"的要求。失败意图的追踪改由 TimelockController 自身的 `CallScheduled` / `CallExecuted` / `CallCancelled` 事件链承担（与 Aave / Compound / OZ Governor 生态的标准监控模型对齐）。facade 严禁使用 try/catch 吞掉 Core 的 revert，以避免破坏 Timelock 的状态机。
@@ -187,7 +195,7 @@
 
 > **关键操作 Timelock 要求（与上表一致，延迟在 Timelock 层落实）**
 > * **0h (立即生效)**：`pause()`、`enableEmergencyMode()`、`fundRewardsA/B`及兼容的 `notifyRewardAmount*(amount, 0)`；注资不代表奖励周期开始。
-> * **≥48h**：经Timelock调度的奖励排期/取消/过期重锚、`setFees`、`setLockDuration`、`activateShutdown`、`recoverToken`、`rebalanceBudgets`、`unpause`、预算/参数类等 **Admin** 路径。
+> * **≥48h**：经 Timelock 调度的奖励排期/取消/重锚（`scheduleRewards`、`cancelRewardSchedule`、`reanchorRewards`）、`setFees`、`setLockDuration`、`setFeeRecipient`、`setMaxTransferFeeBP`、`setMinClaimAmount`、`setMaxTVLCap`、`setMinStakeAmount`、`setRewardDuration`、`setMinEarlyExitAmountB`、`activateShutdown`、`forceShutdownFinalize`、`recoverToken`、`rebalanceBudgets`、`claimFees`、`resolveBadDebt`、`unpause` 等 **Admin** 路径。门面必须为上述每一个函数提供 `onlyGovernanceTimelock` wrapper，不得遗漏、不得改用通用 call。
 > * **≥72h**：逻辑/实现升级、`DEFAULT_ADMIN_ROLE` 转移等超级变更（按部署配置落实）。
 > 
 > 
@@ -310,6 +318,8 @@ require(balanceB > requiredB, "NO_EXCESS_TOKEN_B");
 | `FEE_TIER_1` | uint256 | **90 days** | Pool B Mature 提现费率第一档边界：`holdingDuration < FEE_TIER_1` 用 `withdrawFeeBP` |
 | `FEE_TIER_2` | uint256 | **180 days** | Pool B Mature 提现费率第二档边界：`< FEE_TIER_2` 用 `midTermFeeBP`，`>= FEE_TIER_2` 为 0 |
 | `UNPAUSE_COOLDOWN` | uint256 | **24 hours** | 解除暂停的最短冷却期（immutable） |
+| `SHUTDOWN_GRACE_PERIOD` | uint256 | **365 days** | Shutdown 后允许 `forceShutdownFinalize` 的最短真实时间；到期前无论是否有本金均不可清扫 |
+| `SHUTDOWN_DEADLOCK_BYPASS` | uint256 | **1095 days** | 僵尸死锁旁路：满此后允许在仍有本金时执行 finalize，但只放宽"无本金"条件，不放宽用户本金/奖励的真实资金保护 |
 | `SECONDS_PER_YEAR` | uint256 | **31536000** | 常量 |
 | `MAX_APR_BP` | uint256 | 20000 | 200%，用于推导速率上限（immutable） |
 
@@ -351,6 +361,7 @@ bool public shutdownMode;          // 停机模式标志，单向不可逆
 uint256 public pausedAt;           // 最近一次 pause 时间戳
 uint256 public unpauseAt;          // 最早允许 unpause 的时间戳
 uint256 public shutdownAt;         // 停机时间戳
+bool public shutdownFinalized;     // forceShutdownFinalize 首次达到稳态时置 true，仅用于完成事件去重，不参与资金计算
 uint256 public terminalRewardTime; // Emergency激活时记录奖励冻结点；Shutdown沿用，不恢复
 uint256 public badDebtA;           // Pool A 坏账缺口
 uint256 public badDebtB;           // Pool B 坏账缺口
@@ -1422,25 +1433,26 @@ function _restorePoolClock(PoolInfo storage pool, uint256 frozenAt, uint256 delt
 * **僵尸死锁防护**：保留原365天宽限和1095天旁路；旁路只放宽“所有本金已退出”的条件，不放宽用户本金/奖励的实际资金保护。
 
 ```solidity
-uint256 public constant SHUTDOWN_DEADLOCK_BYPASS = 1095 days;
-
+// SHUTDOWN_GRACE_PERIOD = 365 days、SHUTDOWN_DEADLOCK_BYPASS = 1095 days（§3.1）
 function forceShutdownFinalize() external onlyAdmin nonReentrant {
     require(shutdownMode, "NOT_SHUTDOWN");
-    require(block.timestamp >= shutdownAt + 365 days, "GRACE_PERIOD_NOT_MET");
+    require(block.timestamp >= shutdownAt + SHUTDOWN_GRACE_PERIOD, "GRACE_PERIOD_NOT_MET");
     if (block.timestamp < shutdownAt + SHUTDOWN_DEADLOCK_BYPASS) {
         require(totalStakedA == 0 && totalStakedB == 0, "STILL_STAKED");
     }
 
-    _updateGlobalA(); _updateGlobalB(); // 两池完整计提到各自min(terminalRewardTime, finish)
+    // 两池完整计提到各自 min(terminalRewardTime, finish)；分片不足先 crankCatchUpPool
+    _updateGlobalA(); _updateGlobalB();
     require(badDebtA == 0 && badDebtB == 0, "BAD_DEBT_EXISTS");
     require(bookedUserRewardsA <= totalPendingA && bookedUserRewardsB <= totalPendingB,
             "BOOKED_EXCEEDS_PENDING");
+
     bool hasRemainingStake = totalStakedA != 0 || totalStakedB != 0;
     uint256 keptA = hasRemainingStake ? totalPendingA : bookedUserRewardsA;
     uint256 keptB = hasRemainingStake ? totalPendingB : bookedUserRewardsB;
     uint256 removableOrphan = (totalPendingA - keptA) + (totalPendingB - keptB);
 
-    // 任何剩余质押存在时，两池完整pending均保留，包含尚未逐用户settle的债权。
+    // 任何剩余质押存在时，两池完整 pending 均保留，包含尚未逐用户 settle 的债权。
     uint256 protectedB = totalStakedB + keptA + keptB;
     uint256 bookResidual = availableRewardsA + availableRewardsB
                          + unclaimedFeesB + removableOrphan;
@@ -1449,20 +1461,33 @@ function forceShutdownFinalize() external onlyAdmin nonReentrant {
     require(balanceB >= protectedB, "USER_LIABILITIES_UNFUNDED");
     uint256 sweep = Math.min(bookResidual, balanceB - protectedB);
     uint256 protocolResidualWrittenDown = bookResidual - sweep;
+    if (sweep > 0) {
+        require(feeRecipient != address(0) && feeRecipient != address(this), "INVALID_FEE_RECIPIENT");
+    }
 
+    // Effects：只清理协议残值，不动本金/booked/用户奖励/指数/terminalRewardTime
+    uint256 trimmedA = totalPendingA - keptA;
+    uint256 trimmedB = totalPendingB - keptB;
     totalPendingA = keptA; totalPendingB = keptB;
     availableRewardsA = 0; availableRewardsB = 0;
     unclaimedFeesB = 0;
     rewardRateA = 0; rewardRateB = 0;
     periodFinishA = lastUpdateTimeA; periodFinishB = lastUpdateTimeB;
-    // 不清零本金、booked、用户奖励或指数/快照，也不修改terminalRewardTime。
+
     if (sweep > 0) {
         FOTTransferLib.transferGross(rewardTokenB, feeRecipient, sweep, maxTransferFeeBP, BASIS_POINTS);
     }
     require(rewardTokenB.balanceOf(address(this)) >= protectedB, "USER_LIABILITIES_UNFUNDED");
     _assertInvariantB();
+
+    if (trimmedA > 0) emit OrphanTrimmed(Pool.A, keptA + trimmedA, keptA, trimmedA, block.timestamp);
+    if (trimmedB > 0) emit OrphanTrimmed(Pool.B, keptB + trimmedB, keptB, trimmedB, block.timestamp);
     emit ShutdownResidualSwept(protectedB, bookResidual, sweep, protocolResidualWrittenDown, block.timestamp);
-    emit ProtocolShutdownComplete(block.timestamp);
+    // 完成事件仅在首次达到"无剩余本金、pending 已裁至 booked"稳态时发出，避免幂等重入重复宣告。
+    if (!shutdownFinalized && !hasRemainingStake) {
+        shutdownFinalized = true;
+        emit ProtocolShutdownComplete(block.timestamp);
+    }
 }
 ```
 
@@ -1471,6 +1496,30 @@ function forceShutdownFinalize() external onlyAdmin nonReentrant {
 > finalize后用户仍能提本金、领取保留奖励；该动作不是销毁合约或关闭用户退出。Emergency后不再有stake/compound，finalize至少在Shutdown满365天后执行，旧B仓位自然已超过90天最大锁期及180天最高费率年龄，不需新增“Shutdown免费”分支。
 >
 > 可再次调用finalize，但每次均须满足相同时间、计提、无badDebt及物理保护条件。第一次已清零的预算/费用不会重复计入残值；剩余本金未全部退出前完整pending继续保留。后续全部本金退出且已逐用户settle后，可再次finalize将pending裁至booked、按同样现金上限清扫真正orphan。recover不得提前裁剪pending，也不得把未settle债权当盈余；第三方捐赠不重启排期。
+
+> **门面接入（强制）**：`forceShutdownFinalize` 属 Admin 路径，必须经 ≥48h Timelock → `DualPoolStakingAdmin`（`onlyGovernanceTimelock`）→ Core `onlyRole(ADMIN_ROLE)`。门面与 `IDualPoolStakingAdmin` 必须提供该 wrapper（§2.1.1），不得遗漏，也不得改用通用 call。
+
+> **资金优先级（强制）**：`protectedB = totalStakedB + keptA + keptB` 是绝对下限。任何情况下 `transferGross` 之后 `rewardTokenB.balanceOf(this) < protectedB` 必须整体回滚。`protocolResidualWrittenDown > 0` 只允许减记协议预算、协议手续费与已证明无人拥有的 orphan，**永不**减记本金、booked 或保留 pending。
+
+> **orphan 裁剪前提（强制）**：无剩余本金时把 `totalPendingX` 裁至 `bookedUserRewardsX` 的前提是：所有减少 `totalStakedX` 的退出路径（`withdrawA/B`、`emergencyWithdrawA/B`）都先 settle 或 forfeit 用户奖励、再减份额。因此 `totalStakedX == 0 ⇒ 不存在未 settle 的合法奖励债权`。任何未来新增的退出路径若违反该顺序，必须先修订本节，不得直接复用裁剪逻辑。
+
+> **TokenA 盈余（明确）**：finalize 只检查 `stakingTokenA.balanceOf(this) >= totalStakedA`，不清扫也不减记 TokenA 盈余。误转/捐赠的 TokenA 仍留在合约，只能由 48h 治理通过 `recoverToken(tokenA)` 处理；finalize 不得把 TokenA 计入 `bookResidual`。
+
+> **catch-up 不完整（明确）**：`_updateGlobalA/B` 在跨度超过 `MAX_CATCHUP_ITERATIONS × MAX_DELTA_TIME` 时回滚 `CatchUpIncomplete`。finalize 不负责循环推进；治理须先对两池多次调用公开 `crankCatchUpPool`，再重试 finalize。
+
+> **`feeRecipient` 防护（强制）**：当 `sweep > 0` 时，`feeRecipient` 必须非零且不等于 Core，否则回滚 `InvalidFeeRecipient`。`sweep == 0` 时不强制（无转账发生），但部署与运行检查仍应保证其非零。
+
+> **幂等与事件语义（强制）**：重复调用 finalize 必须幂等：已清零的预算/费用/orphan 不再重复计入、不再重复清扫。`ShutdownResidualSwept` 每次成功执行都可发出（可能 `swept = 0`）；`ProtocolShutdownComplete` 仅在首次达到"无剩余本金、pending 已裁至 booked"稳态时发出一次，由 `shutdownFinalized` 布尔状态去重。该状态字段不参与任何资金计算。
+
+> **`protocolResidualWrittenDown` 策略（明确）**：采用容错模式——finalize 允许在既有物理缺口（`badDebt == 0` 但 `balanceB < required`）存在时执行，但缺口只能由协议残值承担；`balanceB < protectedB` 时整体回滚。写减必须通过 `ShutdownResidualSwept.protocolResidualWrittenDown` 与 P0 监控暴露，不得静默。若治理选择严格模式，可在 finalize 前额外 `require(balanceB >= required)`。
+
+> **跨池保守性（明确）**：只要 A 或 B 任一池仍有本金，两池的 `totalPending` 都完整保留（`keptA = pendingA`、`keptB = pendingB`），即使另一池已无本金。这是有意的跨池债权保守策略，不得按池单独裁剪。
+
+> **宽限与旁路时钟（强制）**：365 天与 1095 天均按真实 `block.timestamp` 计算，不得使用 `_effectiveTime()`、`terminalRewardTime` 或 `pausedAt`；`shutdownMode == true ⇒ shutdownAt != 0` 为状态不变量。
+
+> **`periodFinish` 语义（明确）**：finalize 把 `periodFinishX` 设为 `lastUpdateTimeX`，只是关闭窗口，不是把锚点推进到 `terminalRewardTime`；不得写成 `periodFinish = terminalRewardTime`。
+
+> **FOT 与清扫（明确）**：清扫按 §4.6 的 gross 出账，`sweep` 是金库扣除额，`feeRecipient` 实收可能更低；若隐含税率超过 `maxTransferFeeBP`，`transferGross` 回滚，finalize 被阻塞，治理须先调整上限或更换 Token。token 销毁的税费不从 `protocolResidualWrittenDown` 中扣除，事件中的 `swept` 为 gross。
 
 ### 7.5 resolveBadDebt（坏账物理修复）
 
@@ -1597,6 +1646,7 @@ event EmergencyModeActivated(address indexed sender, uint256 currentTime);
 event ShutdownActivated(address indexed sender, uint256 shutdownAt, uint256 currentTime); 
 event ProtocolShutdownComplete(uint256 at);
 event ShutdownResidualSwept(uint256 protectedB, uint256 bookResidual, uint256 swept, uint256 protocolResidualWrittenDown, uint256 at);
+event OrphanTrimmed(Pool indexed pool, uint256 pendingBefore, uint256 pendingAfter, uint256 trimmed, uint256 at);
 event BadDebtResolved(Pool indexed pool, uint256 amount, uint256 at); 
 event BadDebtResolvedTotal(uint256 totalRepaid, uint256 at);
 event InvariantViolated(uint256 actual, uint256 required, uint256 at);
@@ -1726,6 +1776,14 @@ error RewardIndexCapacity();
 error SamePool();
 error ScheduleUnderfunded();
 error InsufficientFreeBudget();
+
+// ── Shutdown / 停机清扫 ───────────────────────────────────
+// 伪代码中的 "BOOKED_EXCEEDS_PENDING" 统一映射为既有 error BookedRewardsExceedPending()
+error NotShutdown();
+error GracePeriodNotMet();
+error StillStaked();
+error UserLiabilitiesUnfunded();
+error PrincipalADeficit();
 
 // ── 代币回收 ──────────────────────────────────────────────
 error TokenRecoveryRestricted();
@@ -1871,7 +1929,7 @@ error UnexpectedSenderDebit();
 | 长闲置与补款 | 活跃/过期完整catch-up；完整确权后补款不重复加pending | 31/100/365天场景；预算5、排放10后补5，用户应可兑付10，补款不得误成可回收excess |
 | F04 退出状态机 | §5/§7：Emergency与Shutdown退出守卫一致且可达 | 待实现/回归；Pause→Emergency→Shutdown（paused仍true）普通提款不再被paused阻断；B保持原Early/Mature规则；0h开关不因计提/余额异常失败，crank全状态可用。另覆盖Normal全退本金保留奖励→Emergency领取及零本金紧急退出回滚、债权不核销→治理转Shutdown后按原领取规则可达的轨迹 |
 | F05 部分支付 | §5.4：只核销实付、余款保留 | 待实现；健康Normal跨池足额领取及逐池minClaim继续可用；坏账/Shutdown部分按A→B优先、逐池pending−debt上限正确；零支付回滚、二次补款后仍可领余款，不减badDebt，成功支付更新共享冷却 |
-| F06 停机清扫 | §7.4：账面残值与物理资金双上限 | 待实现；用户奖励约1600、余额1607时最多扫7；protected不足整体回滚；365/1095天及有未settle用户场景覆盖；finalize后仍可退本/领保留奖励；重复调用不重复清扫旧桶，全本金退出后再finalize安全释放真正orphan |
+| F06 停机清扫 | §7.4：账面残值与物理资金双上限 | 待实现；用户奖励约1600、余额1607时最多扫7；protected不足整体回滚；365/1095天及有未settle用户场景覆盖；finalize后仍可退本/领保留奖励；重复调用不重复清扫旧桶，全本金退出后再finalize安全释放真正orphan。**补充验收**：① `sweep > 0` 且 `feeRecipient == 0` 回滚 `InvalidFeeRecipient`；② TokenA 盈余不被清扫、finalize 后可经 `recoverToken(tokenA)` 处理；③ 1095 天旁路下仍有本金时 `totalPending` 不裁剪；④ `ProtocolShutdownComplete` 仅首次稳态发出、重复调用不重复；⑤ 每条退出路径（`withdrawA/B`、`emergencyWithdrawA/B`）作为最后一个质押者时，orphan 裁剪不误伤未 settle 债权；⑥ catch-up 不完整时 finalize 回滚，先 `crankCatchUpPool` 后可成功；⑦ `OrphanTrimmed` 事件金额与前后 pending 一致 |
 | F07 没收核销 | §5.5：未出资债权不变可用预算 | 待实现；badDebt、pending/booked、真实缺口及回B预算守恒；Shutdown保留原B奖励处理规则；终态回流不重排 |
 | F08 资产准入/FOT | §4.6/§7.6：gross核销，净入账/出账及sender扣款受检 | 待实现；标准Token、cap=0、税率/极小额边界；stake/fund/resolve及全部用户/治理出账拒绝sender额外扣税；recover保护全required |
 | F09 热权限/治理 | §2/§6：Operator只注资，排期≥48h | 待实现；1 wei fund/stake/compound/罚金回流不能改变旧rate/finish；旧notify非零duration拒绝；治理真实调用链、模块code/布局及继承权限旁路验证 |
@@ -1963,7 +2021,7 @@ error UnexpectedSenderDebit();
 - [ ] 用户公告披露：FOT 税费由用户承担、Emergency 奖励冻结、Shutdown 清算规则
 - [ ] 前端展示：gross/net 金额、紧急模式状态、Timelock 延迟
 - [ ] 审计范围明确：覆盖所有入口、角色权限、资金路径
-- [ ] 上线文档写明以下治理决策：① 超级锁是否可调用常规 wrapper（§2.1.1 第 9 条）；② `cancel + schedule` 同 batch 的治理策略（§6.2）；③ `recoverToken` 收款地址白名单（§7.6）；④ proposer / canceller 拆分方案；⑤ executor liveness 选择；⑥ 活跃窗重锚的用户影响（可降速、微排放会提前结束窗口），前端须展示重锚后的 rate 与新的 `periodFinish`（§4.5 / §6.2）
+- [ ] 上线文档写明以下治理决策：① 超级锁是否可调用常规 wrapper（§2.1.1 第 9 条）；② `cancel + schedule` 同 batch 的治理策略（§6.2）；③ `recoverToken` 收款地址白名单（§7.6）；④ proposer / canceller 拆分方案；⑤ executor liveness 选择；⑥ 活跃窗重锚的用户影响（可降速、微排放会提前结束窗口），前端须展示重锚后的 rate 与新的 `periodFinish`（§4.5 / §6.2）；⑦ `forceShutdownFinalize` 不是关闭合约：用户仍可退本金、领保留奖励，前端不得显示"已关闭/不可提现"（§7.4）
 
 #### 最终验证
 
