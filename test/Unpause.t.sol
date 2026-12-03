@@ -84,16 +84,16 @@ contract TestUnpause is BaseTest {
     }
 
     function testUnpauseShiftsBothPoolsIndependently() public {
-        uint256 t0 = block.timestamp;
+        uint256 t0 = vm.getBlockTimestamp();
         _fundAndSchedule(Pool.A, 864 * 3e18, 30 days);
         _fundAndSchedule(Pool.B, 864 * 6e18, 60 days);
 
-        vm.warp(block.timestamp + 20 days);
+        vm.warp(t0 + 20 days);
 
         vm.prank(ops);
         core.pause();
 
-        vm.warp(block.timestamp + 30 days);
+        vm.warp(t0 + 30 days);
 
         vm.prank(alice);
         core.unpause();
@@ -101,8 +101,8 @@ contract TestUnpause is BaseTest {
         PoolInfo memory poolAInfo = core.getPool(Pool.A);
         PoolInfo memory poolBInfo = core.getPool(Pool.B);
 
-        assertEq(poolAInfo.periodFinish, t0 + 60 days);
-        assertEq(poolBInfo.periodFinish, t0 + 90 days);
+        assertEq(poolAInfo.periodFinish, t0 + 40 days);
+        assertEq(poolBInfo.periodFinish, t0 + 70 days);
     }
 
     function testUnpauseEndedWindowDoesNotShift() public {
@@ -218,7 +218,7 @@ contract TestUnpause is BaseTest {
     }
 
     function testUnpauseAfterCrankSucceeds() public {
-        uint256 t0 = block.timestamp;
+        uint256 t0 = vm.getBlockTimestamp();
 
         vm.store(address(core), bytes32(uint256(25)), bytes32(uint256(100e18)));
         vm.store(address(core), bytes32(uint256(27)), bytes32(uint256(t0)));

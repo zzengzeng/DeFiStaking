@@ -469,7 +469,7 @@ contract TestCompound is BaseTest {
         _stakeA(bob, 100e18);
 
         vm.warp(block.timestamp + 1000);
-        uint256 t1 = block.timestamp;
+        uint256 t1 = vm.getBlockTimestamp();
 
         vm.prank(bob);
         core.compoundB();

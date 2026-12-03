@@ -111,7 +111,7 @@ contract TestStake is BaseTest {
     }
 
     function testStakeBWADP() public {
-        uint256 t0 = block.timestamp;
+        uint256 t0 = vm.getBlockTimestamp();
         deal(address(tokenB), bob, 200e18);
         vm.startPrank(bob);
         tokenB.approve(address(core), 200e18);
@@ -320,7 +320,7 @@ contract TestStake is BaseTest {
         deal(address(tokenB), bob, 600e18);
         vm.prank(bob);
         tokenB.approve(address(core), 600e18);
-        uint256 t0 = block.timestamp;
+        uint256 t0 = vm.getBlockTimestamp();
 
         vm.prank(bob);
         core.stakeB(100e18);
@@ -340,7 +340,7 @@ contract TestStake is BaseTest {
     }
 
     function testStakeBKeepsLongerOldLock() public {
-        uint256 t0 = block.timestamp;
+        uint256 t0 = vm.getBlockTimestamp();
 
         deal(address(tokenB), bob, 600e18);
         vm.prank(bob);
@@ -349,7 +349,7 @@ contract TestStake is BaseTest {
         vm.prank(bob);
         core.stakeB(100e18);
 
-        vm.warp(block.timestamp + 1 days);
+        vm.warp(t0 + 1 days);
 
         vm.prank(alice);
         core.setLockDuration(3 days);
@@ -361,7 +361,7 @@ contract TestStake is BaseTest {
     }
 
     function testStakeBNewLockStartsFromNow() public {
-        uint256 t0 = block.timestamp;
+        uint256 t0 = vm.getBlockTimestamp();
 
         deal(address(tokenB), bob, 600e18);
         vm.prank(bob);

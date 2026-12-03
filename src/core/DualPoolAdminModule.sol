@@ -379,7 +379,7 @@ contract DualPoolAdminModule is DualPoolRewardEngine, IDualPoolAdminModule {
         uint256 sweep = Math.min(bookResidual, balanceB - protectedB);
         uint256 writtenDown = bookResidual - sweep;
 
-        if (writtenDown > 0) {                              
+        if (writtenDown > 0) {
             writtenOffB += writtenDown;
             emit ResidualWrittenDown(writtenDown, writtenOffB, block.timestamp);
         }
