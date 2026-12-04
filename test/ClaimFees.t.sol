@@ -9,7 +9,7 @@ import {DualPoolStorageLayout} from "../src/core/DualPoolStorageLayout.sol";
 import {MockFOTERC20} from "./mocks/MockFOTERC20.sol";
 import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
 
-contract TestClaimFees is BaseTest {
+contract ClaimFeesTest is BaseTest {
     function testClaimFeesTransfersToFeeRecipient() public {
         _accrueFees(100e18);
 

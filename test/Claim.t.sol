@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
-import {Pool, PoolInfo, UserInfo} from "../src/StakeTypes.sol";
+import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 
 import {BaseTest} from "./BaseTest.sol";
 import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
@@ -11,7 +11,7 @@ import {MockMintOnTransferERC20} from "./mocks/MockMintOnTransferERC20.sol";
 import {MockSenderFeeERC20} from "./mocks/MockSenderFeeERC20.sol";
 import {DualPoolStorageLayout} from "../src/core/DualPoolStorageLayout.sol";
 
-contract TestClaim is BaseTest {
+contract ClaimTest is BaseTest {
     function testClaimASettlesAccruedRewards() public {
         _setupBobSoleStaker();
 

@@ -2,7 +2,7 @@
 pragma solidity ^0.8.20;
 
 import {BaseTest} from "./BaseTest.sol";
-import {Pool, PoolInfo, UserInfo} from "../src/StakeTypes.sol";
+import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
 import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
@@ -10,7 +10,7 @@ import {DualPoolStakingAdmin} from "../src/governance/DualPoolStakingAdmin.sol";
 import {EngineHarness} from "./EngineHarness.sol";
 import {DualPoolAdminModule} from "../src/core/DualPoolAdminModule.sol";
 
-contract TestReanchorRewards is BaseTest {
+contract ReanchorRewardsTest is BaseTest {
     function testReanchorRewardsRevertsWhenNotAdmin() public {
         bytes memory err =
             abi.encodeWithSelector(IAccessControl.AccessControlUnauthorizedAccount.selector, bob, ADMIN_ROLE);

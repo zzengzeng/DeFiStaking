@@ -8,9 +8,8 @@ import {EngineHarness} from "./EngineHarness.sol";
 import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
 import {MockFOTERC20} from "./mocks/MockFOTERC20.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-contract TestRecoverToken is BaseTest {
+contract RecoverTokenTest is BaseTest {
     function testRecoverTokenAExcessSucceeds() public {
         deal(address(tokenA), bob, 100e18);
         vm.startPrank(bob);

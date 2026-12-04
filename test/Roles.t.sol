@@ -2,12 +2,10 @@
 pragma solidity ^0.8.20;
 
 import {BaseTest} from "./BaseTest.sol";
-import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
-import {IDualPoolAdminModule} from "../src/interfaces/IDualPoolAdminModule.sol";
 import {DualPoolStorageLayout} from "../src/core/DualPoolStorageLayout.sol";
 import {DualPoolRoles} from "../src/core/DualPoolRoles.sol";
 
-contract TestRoles is BaseTest {
+contract RolesTest is BaseTest {
     function testSetAdminGrantRevoke() public {
         vm.startPrank(deployer);
         core.setAdmin(address(adminModule), true);

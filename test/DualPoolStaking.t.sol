@@ -7,7 +7,7 @@ import {Pool} from "../src/StakeTypes.sol";
 import {DualPoolAdminModule} from "../src/core/DualPoolAdminModule.sol";
 import {DualPoolUserModule} from "../src/core/DualPoolUserModule.sol";
 
-contract TestDualPoolStaking is BaseTest {
+contract DualPoolStakingTest is BaseTest {
     function testSmoke() public view {
         assertTrue(core.hasRole(core.DEFAULT_ADMIN_ROLE(), deployer));
         assertEq(core.owner(), deployer);

@@ -6,7 +6,7 @@ import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
 import {EngineHarness} from "./EngineHarness.sol";
 
-contract TestRebalance is BaseTest {
+contract RebalanceTest is BaseTest {
     function testRebalanceMovesAvailableFromAToB() public {
         deal(address(tokenB), ops, 864e18);
 

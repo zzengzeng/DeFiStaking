@@ -11,7 +11,7 @@ import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
 import {DualPoolStorageLayout} from "../src/core/DualPoolStorageLayout.sol";
 import {Vm} from "forge-std/Vm.sol";
 
-contract TestForceShutdownFinalize is BaseTest {
+contract ForceShutdownFinalizeTest is BaseTest {
     function testFinalizeRevertsWhenNotShutdown() public {
         (DualPoolStaking newCore, DualPoolStakingAdmin facade) = _deployWithFacade();
 
@@ -500,7 +500,6 @@ contract TestForceShutdownFinalize is BaseTest {
         vm.stopPrank();
     }
 
-
     function testFinalizeRevertsWhenAlreadyFinalized() public {
         (DualPoolStaking newCore, DualPoolStakingAdmin facade) = _deployWithFacade();
 
@@ -524,9 +523,9 @@ contract TestForceShutdownFinalize is BaseTest {
     function testFinalizeTrimsOrphanPending() public {
         (EngineHarness harness, DualPoolStakingAdmin facade) = _newHarness();
 
-        harness.seedPool(Pool.A, 0, 0, 10 days, 0, 0); 
+        harness.seedPool(Pool.A, 0, 0, 10 days, 0, 0);
         harness.seedPending(Pool.A, 10e18);
-        deal(address(tokenB), address(harness), 10e18); 
+        deal(address(tokenB), address(harness), 10e18);
 
         vm.prank(ops);
         harness.enableEmergencyMode();
@@ -534,7 +533,7 @@ contract TestForceShutdownFinalize is BaseTest {
         vm.startPrank(address(facade));
         harness.setFeeRecipient(treasury);
         harness.activateShutdown();
-        vm.warp(block.timestamp + 366 days); 
+        vm.warp(block.timestamp + 366 days);
 
         uint256 nowTs = block.timestamp;
 
@@ -549,23 +548,24 @@ contract TestForceShutdownFinalize is BaseTest {
         assertEq(tokenB.balanceOf(address(harness)), 0);
         assertTrue(harness.shutdownFinalized());
     }
+
     function testFinalizeEmitsResidualWrittenDown() public {
         (EngineHarness harness, DualPoolStakingAdmin facade) = _newHarness();
 
-        harness.seedPool(Pool.A, 0, 0, 10 days, 0, 0); 
-        harness.seedPending(Pool.A, 10e18);            
-        deal(address(tokenB), address(harness), 4e18); 
+        harness.seedPool(Pool.A, 0, 0, 10 days, 0, 0);
+        harness.seedPending(Pool.A, 10e18);
+        deal(address(tokenB), address(harness), 4e18);
 
         vm.prank(ops);
         harness.enableEmergencyMode();
 
         vm.startPrank(address(facade));
-        harness.setFeeRecipient(treasury); 
+        harness.setFeeRecipient(treasury);
         harness.activateShutdown();
-        vm.warp(block.timestamp + 366 days); 
+        vm.warp(block.timestamp + 366 days);
 
         uint256 nowTs = block.timestamp;
-        uint256 expectedWrittenDown = 6e18; 
+        uint256 expectedWrittenDown = 6e18;
 
         vm.expectEmit(address(harness));
         emit DualPoolRewardEngine.ResidualWrittenDown(expectedWrittenDown, expectedWrittenDown, nowTs);
@@ -577,5 +577,39 @@ contract TestForceShutdownFinalize is BaseTest {
         assertEq(tokenB.balanceOf(treasury), 4e18);
         assertEq(tokenB.balanceOf(address(harness)), 0);
         assertTrue(harness.shutdownFinalized());
+    }
+
+    function testFinalizeTrimsOnlyPoolWithoutStake() public {
+        (EngineHarness harness, DualPoolStakingAdmin facade) = _newHarness();
+        harness.seedPool(Pool.A, 0, 0, 10 days, 10e18, 0);
+        harness.seedPool(Pool.B, 0, 0, 10 days, 0, 0);
+        harness.seedPending(Pool.A, 20e18);
+        harness.seedPending(Pool.B, 20e18);
+
+        deal(address(tokenA), address(harness), 10e18);
+        deal(address(tokenB), address(harness), 40e18);
+
+        vm.prank(ops);
+        harness.enableEmergencyMode();
+
+        vm.startPrank(address(facade));
+        harness.setFeeRecipient(treasury);
+        harness.activateShutdown();
+        vm.warp(block.timestamp + 1096 days);
+
+        uint256 nowTs = block.timestamp;
+
+        vm.expectEmit(address(harness));
+        emit DualPoolRewardEngine.OrphanTrimmed(Pool.B, 20e18, 0, 20e18, nowTs);
+
+        harness.forceShutdownFinalize();
+        vm.stopPrank();
+
+        assertEq(harness.getPool(Pool.A).totalPending, 20e18);
+        assertEq(harness.getPool(Pool.B).totalPending, 0);
+
+        assertFalse(harness.shutdownFinalized());
+
+        assertEq(tokenB.balanceOf(treasury), 20e18);
     }
 }

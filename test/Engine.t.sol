@@ -6,7 +6,7 @@ import {EngineHarness} from "./EngineHarness.sol";
 import {BaseTest} from "./BaseTest.sol";
 import {Pool, PoolInfo, UserInfo} from "../src/StakeTypes.sol";
 
-contract TestEngine is BaseTest {
+contract EngineTest is BaseTest {
     EngineHarness harness;
 
     function setUp() public override {
@@ -215,7 +215,7 @@ contract TestEngine is BaseTest {
 
         deal(address(tokenB), address(h), tokenBalance);
 
-        harness = h; // 让 TestEngine 的 state variable 也指向新的
+        harness = h; // 让 EngineTest 的 state variable 也指向新的
         return h;
     }
 

@@ -9,7 +9,7 @@ import {MockFOTERC20} from "./mocks/MockFOTERC20.sol";
 import {MockMintOnTransferERC20} from "./mocks/MockMintOnTransferERC20.sol";
 import {MockSenderFeeERC20} from "./mocks/MockSenderFeeERC20.sol";
 
-contract TestOperator is BaseTest {
+contract OperatorTest is BaseTest {
     function testPauseByOperator() public {
         vm.prank(ops);
         vm.expectEmit(false, false, false, true, address(core));

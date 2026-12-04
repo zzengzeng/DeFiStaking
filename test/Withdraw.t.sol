@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
-import {Pool, PoolInfo, UserInfo} from "../src/StakeTypes.sol";
+import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
 import {BaseTest} from "./BaseTest.sol";
 import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
 import {MockFOTERC20} from "./mocks/MockFOTERC20.sol";
-import {DualPoolAdminModule} from "../src/core/DualPoolAdminModule.sol";
-import {DualPoolUserModule} from "../src/core/DualPoolUserModule.sol";
 import {EngineHarness} from "./EngineHarness.sol";
 
-contract TestWithdraw is BaseTest {
+contract WithdrawTest is BaseTest {
     function _stakeA(address user, uint256 amount) internal {
         deal(address(tokenA), user, amount);
         vm.prank(user);

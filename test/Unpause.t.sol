@@ -2,11 +2,11 @@
 pragma solidity ^0.8.20;
 import {stdStorage, StdStorage} from "forge-std/StdStorage.sol";
 import {BaseTest} from "./BaseTest.sol";
-import {Pool, PoolInfo, UserInfo} from "../src/StakeTypes.sol";
+import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
-contract TestUnpause is BaseTest {
+contract UnpauseTest is BaseTest {
     using stdStorage for StdStorage;
 
     function testUnpauseResumesClock() public {

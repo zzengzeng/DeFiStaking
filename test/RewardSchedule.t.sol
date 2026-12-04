@@ -3,7 +3,6 @@ pragma solidity ^0.8.20;
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 
 import {BaseTest} from "./BaseTest.sol";
-import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
 import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 import {DualPoolAdminModule} from "../src/core/DualPoolAdminModule.sol";
 import {DualPoolStorageLayout} from "../src/core/DualPoolStorageLayout.sol";
@@ -11,7 +10,7 @@ import {EngineHarness} from "./EngineHarness.sol";
 
 import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
 
-contract TestRewardSchedule is BaseTest {
+contract RewardScheduleTest is BaseTest {
     function testScheduleSucceeds() public {
         uint256 amount = 999e18;
         uint256 duration = 30 days;

@@ -8,7 +8,7 @@ import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
 import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
 import {MockFOTERC20} from "./mocks/MockFOTERC20.sol";
 
-contract TestCompound is BaseTest {
+contract CompoundTest is BaseTest {
     function _stakeA(address user, uint256 amount) internal {
         deal(address(tokenA), user, amount);
         deal(address(tokenB), ops, 864e18);

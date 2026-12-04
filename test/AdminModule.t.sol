@@ -5,7 +5,7 @@ import {DualPoolStorageLayout} from "../src/core/DualPoolStorageLayout.sol";
 import {Pool} from "../src/StakeTypes.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 
-contract TestAdminModule is BaseTest {
+contract AdminModuleTest is BaseTest {
     function testSetLockDurationSucceeds() public {
         vm.prank(alice);
         vm.expectEmit(false, false, false, true);

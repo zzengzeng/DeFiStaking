@@ -6,10 +6,9 @@ import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
 import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
 import {MockFOTERC20} from "./mocks/MockFOTERC20.sol";
 
-import {IDualPoolUserModule} from "../src/interfaces/IDualPoolUserModule.sol";
 import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 
-contract TestStake is BaseTest {
+contract StakeTest is BaseTest {
     function testStakeA() public {
         uint256 amount = 100e18;
 

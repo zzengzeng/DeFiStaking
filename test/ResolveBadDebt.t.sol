@@ -8,7 +8,7 @@ import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
 import {DualPoolStakingAdmin} from "../src/governance/DualPoolStakingAdmin.sol";
 import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
 import {EngineHarness} from "./EngineHarness.sol";
-import {Pool, PoolInfo, UserInfo} from "../src/StakeTypes.sol";
+import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 import {MockFOTERC20} from "./mocks/MockFOTERC20.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -22,7 +22,7 @@ struct OpsBatch {
     bytes32 salt;
 }
 
-contract TestResolveBadDebt is BaseTest {
+contract ResolveBadDebtTest is BaseTest {
     function testResolveBadDebtRevertsWhenNotAdminRole() public {
         vm.prank(bob);
         vm.expectRevert(
