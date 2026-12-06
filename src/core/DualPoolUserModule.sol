@@ -359,7 +359,7 @@ contract DualPoolUserModule is DualPoolRewardEngine, IDualPoolUserModule {
         if (!emergencyMode || shutdownMode) revert WrongState();
         _updateGlobalA();
         _settleUserA(msg.sender);
-        _updateGlobalB(); 
+        _updateGlobalB();
         uint256 principal = userInfoA[msg.sender].staked;
         if (principal == 0) revert NoStake();
 

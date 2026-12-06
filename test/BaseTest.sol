@@ -13,6 +13,7 @@ import {DualPoolUserModule} from "../src/core/DualPoolUserModule.sol";
 import {DualPoolStakingAdmin} from "../src/governance/DualPoolStakingAdmin.sol";
 import {Constants} from "./utils/Constants.sol";
 import {Pool} from "../src/StakeTypes.sol";
+import {EngineHarness} from "./EngineHarness.sol";
 
 abstract contract BaseTest is Test, Constants {
     MockERC20 public tokenA;
@@ -46,6 +47,14 @@ abstract contract BaseTest is Test, Constants {
         ADMIN_ROLE = core.ADMIN_ROLE();
         OPERATOR_ROLE = core.OPERATOR_ROLE();
         vm.stopPrank();
+    }
+
+    function _deployHarness() internal returns (EngineHarness h) {
+        h = new EngineHarness(address(tokenA), address(tokenB), CAP, 24 hours);
+        h.setAdminModule(address(adminModule));
+        h.setUserModule(address(userModule));
+        h.setAdmin(alice, true);
+        h.setOperator(ops, true);
     }
 
     function _deployWithFacade() internal returns (DualPoolStaking newCore, DualPoolStakingAdmin facade) {

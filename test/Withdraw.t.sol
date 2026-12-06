@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
+import {stdStorage, StdStorage} from "forge-std/StdStorage.sol";
 import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
 import {BaseTest} from "./BaseTest.sol";
@@ -8,6 +9,8 @@ import {MockFOTERC20} from "./mocks/MockFOTERC20.sol";
 import {EngineHarness} from "./EngineHarness.sol";
 
 contract WithdrawTest is BaseTest {
+    using stdStorage for StdStorage;
+
     function _stakeA(address user, uint256 amount) internal {
         deal(address(tokenA), user, amount);
         vm.prank(user);
@@ -119,20 +122,6 @@ contract WithdrawTest is BaseTest {
         vm.prank(bob);
         vm.expectRevert(DualPoolRewardEngine.EmergencyStatus.selector);
         core.withdrawA(20e18);
-    }
-
-    function testWithdrawAWorksInShutdown() internal {
-        vm.prank(ops);
-        core.pause();
-
-        vm.prank(alice);
-        _forceShutdown();
-
-        _stakeA(bob, 100e18);
-        vm.prank(bob);
-        core.withdrawA(100e18);
-        (uint256 staked,,) = core.userInfoA(alice);
-        assertEq(staked, 0);
     }
 
     function testWithdrawAWorksInShutdownWhilePaused() public {
@@ -264,30 +253,34 @@ contract WithdrawTest is BaseTest {
     }
 
     function testWithdrawADoesNotBlockOnBDeficit() public {
+        (EngineHarness h) = _deployHarness();
         uint256 amount = 1000e18;
         deal(address(tokenB), ops, amount);
 
         vm.prank(ops);
-        tokenB.approve(address(core), amount);
+        tokenB.approve(address(h), amount);
 
         vm.prank(ops);
-        core.fundRewards(Pool.A, amount);
+        h.fundRewards(Pool.A, amount);
 
         vm.prank(alice);
-        core.scheduleRewards(Pool.A, 30 days);
+        h.scheduleRewards(Pool.A, 30 days);
 
-        // poolB.badDebt = slot 31, poolB.totalPending = slot 32
-        vm.store(address(core), bytes32(uint256(31)), bytes32(uint256(1)));
-        vm.store(address(core), bytes32(uint256(32)), bytes32(uint256(1)));
+        h.seedDebt(Pool.B, 1);
+        h.seedPending(Pool.B, 1);
 
-        _stakeA(bob, 100e18);
+        deal(address(tokenA), bob, 100e18);
+        vm.prank(bob);
+        tokenA.approve(address(h), 100e18);
+        vm.prank(bob);
+        h.stakeA(100e18);
 
         vm.warp(block.timestamp + 1000);
 
         vm.prank(bob);
-        core.withdrawA(100e18);
+        h.withdrawA(100e18);
 
-        (, uint256 rewards,) = core.userInfoA(bob);
+        (, uint256 rewards,) = h.userInfoA(bob);
         assertGt(rewards, 0);
     }
 
@@ -342,7 +335,6 @@ contract WithdrawTest is BaseTest {
         uint256 feeBP = 500;
         (DualPoolStaking fotCore, MockFOTERC20 fotToken) = _deployFOTACore(feeBP);
         vm.prank(deployer);
-        fotCore.setAdmin(alice, true);
 
         deal(address(fotToken), bob, 100e18);
 
@@ -363,7 +355,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBMatureFirstTier() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 30 days);
@@ -375,7 +367,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBMatureMidTier() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         uint256 coreBalanceBefore = tokenB.balanceOf(address(core));
@@ -389,7 +381,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBMatureNoFee() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 200 days);
@@ -400,7 +392,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBMatureKeepsRewards() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 100 days);
@@ -415,7 +407,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBMaturePartialKeepsLockAndWadp() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 8 days);
@@ -430,7 +422,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBMatureFullClearsLockAndWadp() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 8 days);
@@ -443,7 +435,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBRevertsOnZero() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 1000);
@@ -455,7 +447,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBRevertsAboveStaked() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 1000);
@@ -473,7 +465,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBRevertsWhenPaused() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.prank(ops);
@@ -486,7 +478,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBRevertsInEmergency() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.prank(ops);
@@ -499,7 +491,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBWorksInShutdown() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 100 days);
@@ -513,7 +505,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBRevertsOnPrincipalDeficit() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 100 days);
@@ -527,14 +519,13 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBRevertsOnZeroStakeTimestamp() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 100 days);
 
-        uint256 STAKE_TIMESTAMP_B_SLOT = 41;
-        bytes32 slot = keccak256(abi.encode(bob, STAKE_TIMESTAMP_B_SLOT));
-        vm.store(address(core), slot, bytes32(0));
+        stdstore.target(address(core)).sig("stakeTimestampB(address)").with_key(bob).checked_write(uint256(0));
+
         assertEq(core.stakeTimestampB(bob), 0);
 
         vm.prank(bob);
@@ -544,7 +535,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBEarlyFull() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 3 days);
@@ -565,7 +556,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBEarlyPartialStillForfeitsAll() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 3 days);
@@ -587,7 +578,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBEarlyBelowMinAmount() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 3 days);
@@ -602,7 +593,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBEarlyZeroPenaltyStillForfeits() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 3 days);
@@ -618,7 +609,7 @@ contract WithdrawTest is BaseTest {
 
     function testWithdrawBEarlyPenaltyGoesToBudget() public {
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
         PoolInfo memory beforePoolInfo = core.getPool(Pool.B);
@@ -634,16 +625,29 @@ contract WithdrawTest is BaseTest {
     }
 
     function testWithdrawBEarlyEmitsRewardForfeited() public {
+        (EngineHarness core) = _deployHarness();
         uint256 stakeAmount = 100e18;
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
-        _stakeB(bob, stakeAmount);
+
+        deal(address(tokenB), ops, 86400e18);
+        vm.prank(ops);
+        tokenB.approve(address(core), 86400e18);
+
+        vm.prank(ops);
+        core.fundRewards(Pool.B, 86400e18);
+
+        vm.prank(alice);
+        core.scheduleRewards(Pool.B, 100 days);
+
+        deal(address(tokenB), bob, stakeAmount);
+        vm.prank(bob);
+        tokenB.approve(address(core), stakeAmount);
+        vm.prank(bob);
+        core.stakeB(stakeAmount);
 
         vm.warp(block.timestamp + 3 days);
 
-        // 把 poolB.badDebt 和 totalPending 真的设到 core 上
-        vm.store(address(core), bytes32(uint256(31)), bytes32(uint256(100e18))); // badDebt
-        vm.store(address(core), bytes32(uint256(32)), bytes32(uint256(100e18))); // totalPending
-        // 注意：totalPending 要 >= badDebt + 即将被扣的 forfeited
+        core.seedDebt(Pool.B, 100e18);
+        core.seedPending(Pool.B, 100e18);
 
         uint256 expectedForfeited = 2592e18;
 
@@ -689,7 +693,7 @@ contract WithdrawTest is BaseTest {
         uint256 amount = 100e18;
         _stakeA(alice, amount);
 
-        _fundAndSchedule(Pool.A, 86400e18, 8640000);
+        _fundAndSchedule(Pool.A, 86400e18, 100 days);
 
         vm.warp(block.timestamp + 1000);
 
@@ -710,7 +714,7 @@ contract WithdrawTest is BaseTest {
         uint256 amount = 100e18;
         _stakeA(bob, amount);
 
-        _fundAndSchedule(Pool.A, 86400e18, 8640000);
+        _fundAndSchedule(Pool.A, 86400e18, 100 days);
 
         vm.warp(block.timestamp + 1000);
 
@@ -731,7 +735,7 @@ contract WithdrawTest is BaseTest {
         uint256 amount = 100e18;
         _stakeB(bob, amount);
 
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
 
         vm.warp(block.timestamp + 1000);
 
@@ -741,15 +745,15 @@ contract WithdrawTest is BaseTest {
         vm.prank(bob);
         core.emergencyWithdrawB();
 
-        assertEq(core.unlockTimeB(msg.sender), 0);
-        assertEq(core.stakeTimestampB(msg.sender), 0);
+        assertEq(core.unlockTimeB(bob), 0);
+        assertEq(core.stakeTimestampB(bob), 0);
     }
 
     function testEmergencyWithdrawBForfeitsRewards() public {
         uint256 amount = 100e18;
         _stakeB(bob, amount);
 
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
 
         vm.warp(block.timestamp + 1000);
 
@@ -760,7 +764,7 @@ contract WithdrawTest is BaseTest {
         core.emergencyWithdrawB();
 
         PoolInfo memory pB = core.getPool(Pool.B);
-        (, uint256 rewards,) = core.userInfoB(msg.sender);
+        (, uint256 rewards,) = core.userInfoB(bob);
         assertEq(rewards, 0);
         assertEq(pB.availableRewards, 86400e18);
     }
@@ -769,7 +773,7 @@ contract WithdrawTest is BaseTest {
         uint256 amount = 100e18;
         _stakeB(bob, amount);
 
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
 
         vm.warp(block.timestamp + 1000);
 
@@ -781,7 +785,7 @@ contract WithdrawTest is BaseTest {
 
         vm.prank(bob);
         core.emergencyWithdrawB();
-        (, uint256 rewards,) = core.userInfoB(msg.sender);
+        (, uint256 rewards,) = core.userInfoB(bob);
         assertEq(rewards, 0);
     }
 
@@ -789,7 +793,7 @@ contract WithdrawTest is BaseTest {
         uint256 amount = 100e18;
         _stakeB(bob, amount);
 
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
 
         vm.warp(block.timestamp + 1000);
 
@@ -802,7 +806,7 @@ contract WithdrawTest is BaseTest {
         uint256 amount = 100e18;
         _stakeB(bob, amount);
 
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
 
         vm.warp(block.timestamp + 1000);
 
@@ -814,7 +818,7 @@ contract WithdrawTest is BaseTest {
     }
 
     function testEmergencyWithdrawRevertsWithoutStake() public {
-        _fundAndSchedule(Pool.A, 86400e18, 8640000);
+        _fundAndSchedule(Pool.A, 86400e18, 100 days);
 
         vm.prank(ops);
         core.enableEmergencyMode();
@@ -828,7 +832,7 @@ contract WithdrawTest is BaseTest {
         uint256 amount = 100e18;
         _stakeA(bob, amount);
 
-        _fundAndSchedule(Pool.A, 86400e18, 8640000);
+        _fundAndSchedule(Pool.A, 86400e18, 100 days);
 
         deal(address(tokenA), address(core), 0);
 
@@ -847,6 +851,7 @@ contract WithdrawTest is BaseTest {
     }
 
     function testEmergencyWithdrawNotBlockedByBadDebt() public {
+        (EngineHarness core) = _deployHarness();
         uint256 amount = 1000e18;
         deal(address(tokenB), ops, amount);
 
@@ -859,11 +864,14 @@ contract WithdrawTest is BaseTest {
         vm.prank(alice);
         core.scheduleRewards(Pool.A, 30 days);
 
-        // poolB.badDebt = slot 31, poolB.totalPending = slot 32
-        vm.store(address(core), bytes32(uint256(31)), bytes32(uint256(1)));
-        vm.store(address(core), bytes32(uint256(32)), bytes32(uint256(1)));
+        core.seedDebt(Pool.B, 1);
+        core.seedPending(Pool.B, 1);
 
-        _stakeA(bob, 100e18);
+        deal(address(tokenA), bob, 100e18);
+        vm.prank(bob);
+        tokenA.approve(address(core), 100e18);
+        vm.prank(bob);
+        core.stakeA(100e18);
 
         vm.warp(block.timestamp + 1000);
 
@@ -893,21 +901,21 @@ contract WithdrawTest is BaseTest {
         assertEq(staked, 95e18);
 
         vm.prank(ops);
-        core.enableEmergencyMode();
+        fotCore.enableEmergencyMode();
 
         vm.prank(bob);
-        fotCore.withdrawA(95e18);
+        fotCore.emergencyWithdrawA();
         (uint256 stakedAfter,,) = fotCore.userInfoA(bob);
         assertEq(stakedAfter, 0);
         assertEq(fotToken.balanceOf(bob), 90.25e18);
-        assertEq(fotToken.balanceOf(address(core)), 0);
+        assertEq(fotToken.balanceOf(address(fotCore)), 0);
     }
 
     function testEmergencyWithdrawEmitsEvent() public {
         uint256 amount = 100e18;
         _stakeB(bob, amount);
 
-        _fundAndSchedule(Pool.B, 86400e18, 8640000);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
 
         vm.warp(block.timestamp + 1000);
 
@@ -920,7 +928,7 @@ contract WithdrawTest is BaseTest {
         core.emergencyWithdrawB();
     }
 
-    function testEmergencyWithdrawARevertsWhenBCatchUpIncomplete()  public {
+    function testEmergencyWithdrawARevertsWhenBCatchUpIncomplete() public {
         EngineHarness harness = new EngineHarness(address(tokenA), address(tokenB), CAP, 24 hours);
         harness.setUserModule(address(userModule));
         harness.setAdminModule(address(adminModule));
@@ -975,25 +983,25 @@ contract WithdrawTest is BaseTest {
         uint256 amount = 100e18;
         _stakeA(alice, amount);
 
-        _fundAndSchedule(Pool.A, 86400e18, 8640000);
+        _fundAndSchedule(Pool.A, 86400e18, 100 days);
         vm.warp(block.timestamp + 1000);
 
         vm.prank(ops);
-        core.enableEmergencyMode(); 
+        core.enableEmergencyMode();
 
         assertTrue(core.paused());
         assertTrue(core.emergencyMode());
 
         uint256 beforeBal = tokenA.balanceOf(alice);
 
-        vm.prank(alice); 
+        vm.prank(alice);
         core.emergencyWithdrawA();
 
         assertEq(tokenA.balanceOf(alice) - beforeBal, amount);
 
         (uint256 stakedA, uint256 rewardsA,) = core.userInfoA(alice);
         assertEq(stakedA, 0);
-        assertEq(rewardsA, 0); 
+        assertEq(rewardsA, 0);
         assertEq(core.getPool(Pool.A).totalStaked, 0);
     }
 }

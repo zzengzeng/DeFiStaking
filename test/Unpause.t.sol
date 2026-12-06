@@ -5,6 +5,7 @@ import {BaseTest} from "./BaseTest.sol";
 import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {EngineHarness} from "./EngineHarness.sol";
 
 contract UnpauseTest is BaseTest {
     using stdStorage for StdStorage;
@@ -197,9 +198,9 @@ contract UnpauseTest is BaseTest {
     function testUnpauseRevertsOnLargeCatchUpGap() public {
         uint256 t0 = block.timestamp;
 
-        vm.store(address(core), bytes32(uint256(25)), bytes32(uint256(100e18)));
-        vm.store(address(core), bytes32(uint256(27)), bytes32(uint256(t0)));
-        vm.store(address(core), bytes32(uint256(30)), bytes32(uint256(t0 + 2000 days)));
+        (EngineHarness core) = _deployHarness();
+
+        core.seedPool(Pool.B, 0, t0, t0 + 2000 days, 100e18, 0);
 
         PoolInfo memory p = core.getPool(Pool.B);
         assertEq(p.totalStaked, 100e18);
@@ -218,11 +219,10 @@ contract UnpauseTest is BaseTest {
     }
 
     function testUnpauseAfterCrankSucceeds() public {
+        (EngineHarness core) = _deployHarness();
         uint256 t0 = vm.getBlockTimestamp();
 
-        vm.store(address(core), bytes32(uint256(25)), bytes32(uint256(100e18)));
-        vm.store(address(core), bytes32(uint256(27)), bytes32(uint256(t0)));
-        vm.store(address(core), bytes32(uint256(30)), bytes32(uint256(t0 + 2000 days)));
+        core.seedPool(Pool.B, 0, t0, t0 + 2000 days, 100e18, 0);
 
         PoolInfo memory p = core.getPool(Pool.B);
         assertEq(p.totalStaked, 100e18);

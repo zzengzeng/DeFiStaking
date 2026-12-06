@@ -25,7 +25,8 @@ contract RolesTest is BaseTest {
     function testSetAdminRevertsForNonDefaultAdmin() public {
         vm.prank(alice);
         vm.expectRevert();
-        core.setAdmin(0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266, true);
+        address randomAdmin = makeAddr("randomAdmin");
+        core.setAdmin(randomAdmin, true);
     }
 
     function testSetOperatorGrantRevoke() public {

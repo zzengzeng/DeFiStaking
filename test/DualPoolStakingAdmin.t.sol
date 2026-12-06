@@ -560,7 +560,7 @@ contract DualPoolStakingAdminTest is BaseTest {
     }
 
     function testSetFees_ForwardsAndEmitsFacadeExecuted() public {
-        (DualPoolStaking newCore , DualPoolStakingAdmin facade) = _deployWithFacade();
+        (DualPoolStaking newCore, DualPoolStakingAdmin facade) = _deployWithFacade();
 
         vm.prank(address(timelockGov));
         vm.expectEmit(true, true, false, true, address(facade));
@@ -877,10 +877,10 @@ contract DualPoolStakingAdminTest is BaseTest {
         DualPoolStakingAdmin facade =
             new DualPoolStakingAdmin(address(core), address(timelockGov), address(timelockSuper));
         address account = makeAddr("account");
-        
+
         vm.prank(account);
         vm.expectRevert(DualPoolStakingAdmin.NotSuperTimelock.selector);
-        facade.setAdmin(bob,true);
+        facade.setAdmin(bob, true);
     }
 
     function testSetAdmin_RevertsForGovTimelock() public {
@@ -888,7 +888,7 @@ contract DualPoolStakingAdminTest is BaseTest {
             new DualPoolStakingAdmin(address(core), address(timelockGov), address(timelockSuper));
         vm.prank(address(timelockGov));
         vm.expectRevert(DualPoolStakingAdmin.NotSuperTimelock.selector);
-        facade.setAdmin(bob,true);
+        facade.setAdmin(bob, true);
     }
 
     function testSetAdmin_ForwardsAndEmitsFacadeExecuted() public {
@@ -899,7 +899,7 @@ contract DualPoolStakingAdminTest is BaseTest {
         emit IDualPoolStakingAdmin.FacadeExecuted(
             IDualPoolStakingAdmin.setAdmin.selector, address(timelockSuper), block.timestamp
         );
-        facade.setAdmin(bob,true);
+        facade.setAdmin(bob, true);
         vm.stopPrank();
 
         assertTrue(newCore.hasRole(ADMIN_ROLE, bob));
@@ -909,10 +909,10 @@ contract DualPoolStakingAdminTest is BaseTest {
         DualPoolStakingAdmin facade =
             new DualPoolStakingAdmin(address(core), address(timelockGov), address(timelockSuper));
         address account = makeAddr("account");
-        
+
         vm.prank(account);
         vm.expectRevert(DualPoolStakingAdmin.NotSuperTimelock.selector);
-        facade.setOperator(bob,true);
+        facade.setOperator(bob, true);
     }
 
     function testSetOperator_RevertsForGovTimelock() public {
@@ -920,7 +920,7 @@ contract DualPoolStakingAdminTest is BaseTest {
             new DualPoolStakingAdmin(address(core), address(timelockGov), address(timelockSuper));
         vm.prank(address(timelockGov));
         vm.expectRevert(DualPoolStakingAdmin.NotSuperTimelock.selector);
-        facade.setOperator(bob,true);
+        facade.setOperator(bob, true);
     }
 
     function testSetOperator_ForwardsAndEmitsFacadeExecuted() public {
@@ -931,7 +931,7 @@ contract DualPoolStakingAdminTest is BaseTest {
         emit IDualPoolStakingAdmin.FacadeExecuted(
             IDualPoolStakingAdmin.setOperator.selector, address(timelockSuper), block.timestamp
         );
-        facade.setOperator(bob,true);
+        facade.setOperator(bob, true);
         vm.stopPrank();
 
         assertTrue(newCore.hasRole(OPERATOR_ROLE, bob));
@@ -941,7 +941,7 @@ contract DualPoolStakingAdminTest is BaseTest {
         DualPoolStakingAdmin facade =
             new DualPoolStakingAdmin(address(core), address(timelockGov), address(timelockSuper));
         address account = makeAddr("account");
-        
+
         vm.prank(account);
         vm.expectRevert(DualPoolStakingAdmin.NotSuperTimelock.selector);
         facade.transferSuperAdmin(bob);

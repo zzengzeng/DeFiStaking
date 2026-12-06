@@ -32,7 +32,8 @@ contract ConstructorTest is BaseTest {
 
     function testConstructorRevertsOnTokenWithoutCode() public {
         vm.expectRevert(DualPoolStaking.NotAContract.selector);
-        new DualPoolStaking(address(0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266), address(tokenB), CAP, 24 hours);
+        address nonContract = makeAddr("nonContractToken");
+        new DualPoolStaking(nonContract, address(tokenB), CAP, 24 hours);
     }
 
     function testConstructorRevertsOnTokenBWrongDecimals() public {

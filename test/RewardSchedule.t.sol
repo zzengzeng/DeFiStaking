@@ -166,7 +166,8 @@ contract RewardScheduleTest is BaseTest {
     }
 
     function testScheduleWithBadDebtReverts() public {
-        vm.store(address(core), bytes32(uint256(18)), bytes32(uint256(1)));
+        (EngineHarness core) = _deployHarness();
+        core.seedDebt(Pool.A, 1);
 
         uint256 amount = 100e18;
         uint256 defaultDuration = 30 days;
@@ -196,7 +197,7 @@ contract RewardScheduleTest is BaseTest {
     }
 
     function testScheduleShutdownReverts() public {
-        vm.store(address(core), bytes32(uint256(44)), bytes32(uint256(1) << 8));
+        _forceShutdown();
 
         vm.prank(alice);
         vm.expectRevert(DualPoolRewardEngine.WrongState.selector);

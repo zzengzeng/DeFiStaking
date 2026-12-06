@@ -40,7 +40,8 @@ contract DualPoolStakingTest is BaseTest {
     function testSetAdminModuleRevertsOnEOA() public {
         vm.prank(deployer);
         vm.expectRevert(DualPoolStaking.ModuleNotContract.selector);
-        core.setAdminModule(0xa0Ee7A142d267C1f36714E4a8F75612F20a79720);
+        address eoa = makeAddr("eoa");
+        core.setAdminModule(eoa);
     }
 
     function testSetAdminModuleRevertsForNonDefaultAdmin() public {
@@ -91,7 +92,8 @@ contract DualPoolStakingTest is BaseTest {
     function testSetUserModuleRevertsOnEOA() public {
         vm.prank(deployer);
         vm.expectRevert(DualPoolStaking.ModuleNotContract.selector);
-        core.setUserModule(0xa0Ee7A142d267C1f36714E4a8F75612F20a79720);
+        address eoa = makeAddr("eoa");
+        core.setUserModule(eoa);
     }
 
     function testSetUserModuleRevertsForNonDefaultAdmin() public {

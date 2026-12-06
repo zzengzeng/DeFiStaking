@@ -59,8 +59,8 @@ contract AdminModuleTest is BaseTest {
 
     function testSetMaxTransferFeeBPAtMax() public {
         vm.prank(alice);
-        core.setMaxTransferFeeBP(10000);
-        assertEq(core.maxTransferFeeBP(), 10000);
+        core.setMaxTransferFeeBP(BASIS_POINTS);
+        assertEq(core.maxTransferFeeBP(), BASIS_POINTS);
     }
 
     function testSetMaxTransferFeeBPRevertsAboveMax() public {

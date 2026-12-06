@@ -533,7 +533,7 @@ contract CompoundTest is BaseTest {
         fotCore.stakeA(amount);
 
         (uint256 stakedA,,) = fotCore.userInfoA(bob);
-        assertEq(stakedA, amount - amount * feeBP / 10000);
+        assertEq(stakedA, amount - amount * feeBP / BASIS_POINTS);
 
         uint256 balanceBBefore = tokenB.balanceOf(address(fotCore));
 
