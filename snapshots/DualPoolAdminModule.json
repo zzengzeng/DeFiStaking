@@ -1,0 +1,414 @@
+{
+  "storage": [
+    {
+      "astId": 52091,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "maxTotalSupplyBForRewardRateCap",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52093,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "maxRewardRateA",
+      "offset": 0,
+      "slot": "1",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52095,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "maxRewardRateB",
+      "offset": 0,
+      "slot": "2",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52097,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "lockDuration",
+      "offset": 0,
+      "slot": "3",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52099,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "penaltyFeeBP",
+      "offset": 0,
+      "slot": "4",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52101,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "withdrawFeeBP",
+      "offset": 0,
+      "slot": "5",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52103,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "midTermFeeBP",
+      "offset": 0,
+      "slot": "6",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52105,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "minEarlyExitAmountB",
+      "offset": 0,
+      "slot": "7",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52107,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "maxTransferFeeBP",
+      "offset": 0,
+      "slot": "8",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52109,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "minClaimAmount",
+      "offset": 0,
+      "slot": "9",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52111,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "feeRecipient",
+      "offset": 0,
+      "slot": "10",
+      "type": "t_address"
+    },
+    {
+      "astId": 52114,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "poolA",
+      "offset": 0,
+      "slot": "11",
+      "type": "t_struct(PoolInfo)47424_storage"
+    },
+    {
+      "astId": 52117,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "poolB",
+      "offset": 0,
+      "slot": "24",
+      "type": "t_struct(PoolInfo)47424_storage"
+    },
+    {
+      "astId": 52120,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "rewardTokenB",
+      "offset": 0,
+      "slot": "37",
+      "type": "t_contract(IERC20)42407"
+    },
+    {
+      "astId": 52125,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "userInfoA",
+      "offset": 0,
+      "slot": "38",
+      "type": "t_mapping(t_address,t_struct(UserInfo)47431_storage)"
+    },
+    {
+      "astId": 52130,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "userInfoB",
+      "offset": 0,
+      "slot": "39",
+      "type": "t_mapping(t_address,t_struct(UserInfo)47431_storage)"
+    },
+    {
+      "astId": 52134,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "unlockTimeB",
+      "offset": 0,
+      "slot": "40",
+      "type": "t_mapping(t_address,t_uint256)"
+    },
+    {
+      "astId": 52138,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "stakeTimestampB",
+      "offset": 0,
+      "slot": "41",
+      "type": "t_mapping(t_address,t_uint256)"
+    },
+    {
+      "astId": 52142,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "lastClaimTime",
+      "offset": 0,
+      "slot": "42",
+      "type": "t_mapping(t_address,t_uint256)"
+    },
+    {
+      "astId": 52144,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "unclaimedFeesB",
+      "offset": 0,
+      "slot": "43",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52146,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "emergencyMode",
+      "offset": 0,
+      "slot": "44",
+      "type": "t_bool"
+    },
+    {
+      "astId": 52148,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "shutdownMode",
+      "offset": 1,
+      "slot": "44",
+      "type": "t_bool"
+    },
+    {
+      "astId": 52150,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "pausedAt",
+      "offset": 0,
+      "slot": "45",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52152,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "unpauseAt",
+      "offset": 0,
+      "slot": "46",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52154,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "shutdownAt",
+      "offset": 0,
+      "slot": "47",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52156,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "shutdownFinalized",
+      "offset": 0,
+      "slot": "48",
+      "type": "t_bool"
+    },
+    {
+      "astId": 52158,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "terminalRewardTime",
+      "offset": 0,
+      "slot": "49",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 52160,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "writtenOffB",
+      "offset": 0,
+      "slot": "50",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 43595,
+      "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+      "label": "_paused",
+      "offset": 0,
+      "slot": "51",
+      "type": "t_bool"
+    }
+  ],
+  "types": {
+    "t_address": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    },
+    "t_bool": {
+      "encoding": "inplace",
+      "label": "bool",
+      "numberOfBytes": "1"
+    },
+    "t_contract(IERC20)42407": {
+      "encoding": "inplace",
+      "label": "contract IERC20",
+      "numberOfBytes": "20"
+    },
+    "t_mapping(t_address,t_struct(UserInfo)47431_storage)": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => struct UserInfo)",
+      "numberOfBytes": "32",
+      "value": "t_struct(UserInfo)47431_storage"
+    },
+    "t_mapping(t_address,t_uint256)": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => uint256)",
+      "numberOfBytes": "32",
+      "value": "t_uint256"
+    },
+    "t_struct(PoolInfo)47424_storage": {
+      "encoding": "inplace",
+      "label": "struct PoolInfo",
+      "numberOfBytes": "416",
+      "members": [
+        {
+          "astId": 47399,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "stakingToken",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_contract(IERC20)42407"
+        },
+        {
+          "astId": 47401,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "totalStaked",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 47403,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "rewardRate",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 47405,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "lastUpdateTime",
+          "offset": 0,
+          "slot": "3",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 47407,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "accRewardPerToken",
+          "offset": 0,
+          "slot": "4",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 47409,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "availableRewards",
+          "offset": 0,
+          "slot": "5",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 47411,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "periodFinish",
+          "offset": 0,
+          "slot": "6",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 47413,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "badDebt",
+          "offset": 0,
+          "slot": "7",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 47415,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "totalPending",
+          "offset": 0,
+          "slot": "8",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 47417,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "bookedUserRewards",
+          "offset": 0,
+          "slot": "9",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 47419,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "maxTVLCap",
+          "offset": 0,
+          "slot": "10",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 47421,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "minStakeAmount",
+          "offset": 0,
+          "slot": "11",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 47423,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "rewardDuration",
+          "offset": 0,
+          "slot": "12",
+          "type": "t_uint256"
+        }
+      ]
+    },
+    "t_struct(UserInfo)47431_storage": {
+      "encoding": "inplace",
+      "label": "struct UserInfo",
+      "numberOfBytes": "96",
+      "members": [
+        {
+          "astId": 47426,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "staked",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 47428,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "rewards",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 47430,
+          "contract": "src/core/DualPoolAdminModule.sol:DualPoolAdminModule",
+          "label": "rewardPaid",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_uint256"
+        }
+      ]
+    },
+    "t_uint256": {
+      "encoding": "inplace",
+      "label": "uint256",
+      "numberOfBytes": "32"
+    }
+  }
+}
