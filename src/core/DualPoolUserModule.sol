@@ -359,7 +359,7 @@ contract DualPoolUserModule is DualPoolRewardEngine, IDualPoolUserModule {
         if (!emergencyMode || shutdownMode) revert WrongState();
         _updateGlobalA();
         _settleUserA(msg.sender);
-        _advanceGlobal(Pool.B, false);
+        _updateGlobalB(); 
         uint256 principal = userInfoA[msg.sender].staked;
         if (principal == 0) revert NoStake();
 
@@ -378,6 +378,11 @@ contract DualPoolUserModule is DualPoolRewardEngine, IDualPoolUserModule {
         _transferGross(poolA.stakingToken, msg.sender, principal);
 
         _assertLedgerConsistency();
+
+        uint256 afterBalance = poolA.stakingToken.balanceOf(address(this));
+        if (afterBalance < poolA.totalStaked) {
+            revert PrincipalDeficit(Pool.A, afterBalance, poolA.totalStaked);
+        }
 
         emit EmergencyWithdrawn(msg.sender, Pool.A, principal, forfeited, block.timestamp);
     }

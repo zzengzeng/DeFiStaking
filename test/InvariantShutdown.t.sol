@@ -41,8 +41,8 @@ contract InvariantShutdownTest is BaseTest {
         PoolInfo memory poolInfoA = core.getPool(Pool.A);
         PoolInfo memory poolInfoB = core.getPool(Pool.B);
         uint256 actual = tokenB.balanceOf(address(core)) + poolInfoA.badDebt + poolInfoB.badDebt;
-        uint256 required = poolInfoB.totalStaked + poolInfoA.totalPending + poolInfoB.totalPending + poolInfoA.availableRewards
-            + poolInfoB.availableRewards + core.unclaimedFeesB();
+        uint256 required = poolInfoB.totalStaked + poolInfoA.totalPending + poolInfoB.totalPending
+            + poolInfoA.availableRewards + poolInfoB.availableRewards + core.unclaimedFeesB();
         assertGe(actual, required, "tokenB insolvent");
     }
 

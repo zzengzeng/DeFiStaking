@@ -673,11 +673,14 @@ contract WithdrawTest is BaseTest {
         vm.prank(ops);
         core.enableEmergencyMode();
 
+        uint256 beforeBal = tokenA.balanceOf(alice);
+
         vm.prank(alice);
         core.emergencyWithdrawA();
 
         PoolInfo memory pA = core.getPool(Pool.A);
-        (uint256 staked,,) = core.userInfoB(alice);
+        (uint256 staked,,) = core.userInfoA(alice);
+        assertEq(tokenA.balanceOf(alice) - beforeBal, amount);
         assertEq(staked, 0);
         assertEq(pA.totalStaked, 0);
     }
@@ -915,5 +918,82 @@ contract WithdrawTest is BaseTest {
         vm.expectEmit(true, true, false, true, address(core));
         emit DualPoolRewardEngine.EmergencyWithdrawn(bob, Pool.B, 100e18, 10e18, block.timestamp);
         core.emergencyWithdrawB();
+    }
+
+    function testEmergencyWithdrawARevertsWhenBCatchUpIncomplete()  public {
+        EngineHarness harness = new EngineHarness(address(tokenA), address(tokenB), CAP, 24 hours);
+        harness.setUserModule(address(userModule));
+        harness.setAdminModule(address(adminModule));
+        harness.setOperator(ops, true);
+
+        harness.seedPool(Pool.B, 0, 0, 2000 days, 10e18, 0);
+
+        vm.warp(block.timestamp + 1501 days);
+
+        vm.prank(ops);
+        harness.enableEmergencyMode();
+
+        vm.prank(alice);
+        vm.expectRevert(DualPoolRewardEngine.CatchUpIncomplete.selector);
+        harness.emergencyWithdrawA();
+    }
+
+    function testEmergencyWithdrawACrossPoolDeficitAllocatesForfeit() public {
+        EngineHarness harness = new EngineHarness(address(tokenA), address(tokenB), CAP, 24 hours);
+        harness.setUserModule(address(userModule));
+        harness.setOperator(ops, true);
+
+        harness.seedPool(Pool.A, 0, 0, 0, 100e18, 0);
+        harness.seedUser(Pool.A, alice, 100e18, 0);
+        harness.seedUserRewards(Pool.A, alice, 50e18);
+        harness.seedPending(Pool.A, 50e18);
+        harness.seedBooked(Pool.A, 50e18);
+
+        harness.seedPool(Pool.B, 0, 0, 0, 300e18, 0);
+
+        deal(address(tokenA), address(harness), 100e18);
+        deal(address(tokenB), address(harness), 200e18);
+
+        vm.prank(ops);
+        harness.enableEmergencyMode();
+
+        vm.prank(alice);
+        vm.expectEmit(true, true, false, true, address(harness));
+        emit DualPoolRewardEngine.RewardForfeited(alice, Pool.A, 50e18, 0, 50e18, 0);
+        harness.emergencyWithdrawA();
+
+        assertEq(harness.getUserA(alice).rewards, 0);
+        assertEq(harness.getPool(Pool.A).totalPending, 0);
+        assertEq(harness.getPool(Pool.A).bookedUserRewards, 0);
+        assertEq(harness.getPool(Pool.A).totalStaked, 0);
+
+        assertEq(harness.getPool(Pool.B).availableRewards, 0);
+        assertEq(tokenB.balanceOf(address(harness)), 200e18);
+    }
+
+    function testEmergencyWithdrawAIgnoresPaused() public {
+        uint256 amount = 100e18;
+        _stakeA(alice, amount);
+
+        _fundAndSchedule(Pool.A, 86400e18, 8640000);
+        vm.warp(block.timestamp + 1000);
+
+        vm.prank(ops);
+        core.enableEmergencyMode(); 
+
+        assertTrue(core.paused());
+        assertTrue(core.emergencyMode());
+
+        uint256 beforeBal = tokenA.balanceOf(alice);
+
+        vm.prank(alice); 
+        core.emergencyWithdrawA();
+
+        assertEq(tokenA.balanceOf(alice) - beforeBal, amount);
+
+        (uint256 stakedA, uint256 rewardsA,) = core.userInfoA(alice);
+        assertEq(stakedA, 0);
+        assertEq(rewardsA, 0); 
+        assertEq(core.getPool(Pool.A).totalStaked, 0);
     }
 }
