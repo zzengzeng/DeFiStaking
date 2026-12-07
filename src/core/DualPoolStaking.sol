@@ -202,6 +202,8 @@ contract DualPoolStaking is DualPoolRoles {
         uint256 old = p.availableRewards;
         p.availableRewards = old + received;
 
+        _assertInvariantB();
+
         emit RewardsFunded(pool, msg.sender, amount, received, block.timestamp);
     }
 

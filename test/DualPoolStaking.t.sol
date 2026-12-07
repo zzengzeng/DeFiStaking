@@ -6,6 +6,7 @@ import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
 import {Pool} from "../src/StakeTypes.sol";
 import {DualPoolAdminModule} from "../src/core/DualPoolAdminModule.sol";
 import {DualPoolUserModule} from "../src/core/DualPoolUserModule.sol";
+import {DelegateCallGuard} from "../src/core/DelegateCallGuard.sol";
 
 contract DualPoolStakingTest is BaseTest {
     function testSmoke() public view {
@@ -101,6 +102,31 @@ contract DualPoolStakingTest is BaseTest {
         vm.prank(bob);
         vm.expectRevert();
         core.setUserModule(address(newAddress));
+    }
+
+    function testAdminModuleRevertsOnDirectCall() public {
+        vm.expectRevert(DelegateCallGuard.DirectCallForbidden.selector);
+        adminModule.scheduleRewards(Pool.A, 1 days);
+    }
+
+    function testAdminModuleRevertsOnDirectSetterCall() public {
+        vm.expectRevert(DelegateCallGuard.DirectCallForbidden.selector);
+        adminModule.setFeeRecipient(treasury);
+    }
+
+    function testUserModuleRevertsOnDirectCall() public {
+        vm.expectRevert(DelegateCallGuard.DirectCallForbidden.selector);
+        userModule.stakeA(10e18);
+    }
+
+    function testUserModuleRevertsOnDirectWithdrawCall() public {
+        vm.expectRevert(DelegateCallGuard.DirectCallForbidden.selector);
+        userModule.withdrawA(10e18);
+    }
+
+    function testDelegateCallPathStillWorks() public {
+        _fundAndSchedule(Pool.A, 86400e18, 30 days);
+        assertGt(core.getPool(Pool.A).periodFinish, 0);
     }
 }
 

@@ -3,16 +3,17 @@ pragma solidity ^0.8.20;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {DelegateCallGuard} from "./DelegateCallGuard.sol";
 
 import {DualPoolRewardEngine} from "./DualPoolRewardEngine.sol";
 import {Pool, PoolInfo, UserInfo} from "../StakeTypes.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IDualPoolUserModule} from "../interfaces/IDualPoolUserModule.sol";
 
-contract DualPoolUserModule is DualPoolRewardEngine, IDualPoolUserModule {
+contract DualPoolUserModule is DualPoolRewardEngine, IDualPoolUserModule, DelegateCallGuard {
     using SafeERC20 for IERC20;
 
-    function stakeA(uint256 amount) external {
+    function stakeA(uint256 amount) external onlyDelegateCall {
         if (paused() || emergencyMode || shutdownMode) revert WrongState();
         if (amount == 0) revert ZeroAmount();
 
@@ -49,7 +50,7 @@ contract DualPoolUserModule is DualPoolRewardEngine, IDualPoolUserModule {
         emit Staked(msg.sender, Pool.A, received, 0);
     }
 
-    function stakeB(uint256 amount) external {
+    function stakeB(uint256 amount) external onlyDelegateCall {
         if (paused() || emergencyMode || shutdownMode) revert WrongState();
         if (amount == 0) revert ZeroAmount();
 
@@ -111,7 +112,7 @@ contract DualPoolUserModule is DualPoolRewardEngine, IDualPoolUserModule {
         return _oldUnlockTime > fromNow ? _oldUnlockTime : fromNow;
     }
 
-    function withdrawA(uint256 amount) external {
+    function withdrawA(uint256 amount) external onlyDelegateCall {
         if (emergencyMode && !shutdownMode) revert EmergencyStatus();
         if (!shutdownMode && paused()) revert PausedStatus();
 
@@ -133,7 +134,7 @@ contract DualPoolUserModule is DualPoolRewardEngine, IDualPoolUserModule {
         emit Withdrawn(msg.sender, Pool.A, amount, 0, false);
     }
 
-    function withdrawB(uint256 amount) external {
+    function withdrawB(uint256 amount) external onlyDelegateCall{
         if (emergencyMode && !shutdownMode) revert EmergencyStatus();
         if (!shutdownMode && paused()) revert PausedStatus();
 
@@ -260,11 +261,11 @@ contract DualPoolUserModule is DualPoolRewardEngine, IDualPoolUserModule {
         emit Claimed(msg.sender, paidA, paidB, block.timestamp);
     }
 
-    function claimA() external {
+    function claimA() external onlyDelegateCall{
         _claim(Pool.A);
     }
 
-    function claimB() external {
+    function claimB() external onlyDelegateCall{
         _claim(Pool.B);
     }
 
@@ -280,7 +281,7 @@ contract DualPoolUserModule is DualPoolRewardEngine, IDualPoolUserModule {
         }
     }
 
-    function forceClaimAll() external {
+    function forceClaimAll() external onlyDelegateCall{
         _requireClaimableState();
         _requireCooldown();
 
@@ -355,7 +356,7 @@ contract DualPoolUserModule is DualPoolRewardEngine, IDualPoolUserModule {
         );
     }
 
-    function emergencyWithdrawA() external {
+    function emergencyWithdrawA() external onlyDelegateCall{
         if (!emergencyMode || shutdownMode) revert WrongState();
         _updateGlobalA();
         _settleUserA(msg.sender);
@@ -387,7 +388,7 @@ contract DualPoolUserModule is DualPoolRewardEngine, IDualPoolUserModule {
         emit EmergencyWithdrawn(msg.sender, Pool.A, principal, forfeited, block.timestamp);
     }
 
-    function emergencyWithdrawB() external {
+    function emergencyWithdrawB() external onlyDelegateCall{
         if (!emergencyMode || shutdownMode) revert WrongState();
 
         _updateGlobalB();
@@ -422,7 +423,7 @@ contract DualPoolUserModule is DualPoolRewardEngine, IDualPoolUserModule {
         emit EmergencyWithdrawn(msg.sender, Pool.B, principal, forfeited, block.timestamp);
     }
 
-    function compoundB() external {
+    function compoundB() external onlyDelegateCall{
         if (paused() || emergencyMode || shutdownMode) revert WrongState();
         _requireCooldown();
 
