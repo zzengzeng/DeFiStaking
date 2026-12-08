@@ -13,6 +13,10 @@ jobs:
           submodules: recursive
 
       - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          # Pinned so `forge fmt` and the compiler behave the same locally and in CI.
+          # Upgrade together with local: `foundryup --install <version>`.
+          version: v1.10.1
 
       - uses: actions/setup-node@v5
         with:
@@ -20,7 +24,6 @@ jobs:
 
       - name: Format check
         run: forge fmt --check
-        continue-on-error: true
 
       - name: Storage layout (Rule A modules == core, Rule B core == snapshot)
         run: node script/check-storage-layout.mjs

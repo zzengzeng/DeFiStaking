@@ -65,7 +65,9 @@ contract DeepHandler is Test {
     }
 
     function _sel(bytes memory err) internal pure returns (bytes4 s) {
-        if (err.length >= 4) assembly { s := mload(add(err, 32)) }
+        if (err.length >= 4) {
+            assembly { s := mload(add(err, 32)) }
+        }
     }
 
     function _record(string memory op, bytes memory err) internal {
