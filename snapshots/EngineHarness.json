@@ -1,7 +1,7 @@
 {
   "storage": [
     {
-      "astId": 8518,
+      "astId": 8531,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "maxTotalSupplyBForRewardRateCap",
       "offset": 0,
@@ -9,7 +9,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8520,
+      "astId": 8533,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "maxRewardRateA",
       "offset": 0,
@@ -17,7 +17,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8522,
+      "astId": 8535,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "maxRewardRateB",
       "offset": 0,
@@ -25,7 +25,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8524,
+      "astId": 8537,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "lockDuration",
       "offset": 0,
@@ -33,7 +33,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8526,
+      "astId": 8539,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "penaltyFeeBP",
       "offset": 0,
@@ -41,7 +41,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8528,
+      "astId": 8541,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "withdrawFeeBP",
       "offset": 0,
@@ -49,7 +49,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8530,
+      "astId": 8543,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "midTermFeeBP",
       "offset": 0,
@@ -57,7 +57,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8532,
+      "astId": 8545,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "minEarlyExitAmountB",
       "offset": 0,
@@ -65,7 +65,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8534,
+      "astId": 8547,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "maxTransferFeeBP",
       "offset": 0,
@@ -73,7 +73,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8536,
+      "astId": 8549,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "minClaimAmount",
       "offset": 0,
@@ -81,7 +81,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8538,
+      "astId": 8551,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "feeRecipient",
       "offset": 0,
@@ -89,7 +89,7 @@
       "type": "t_address"
     },
     {
-      "astId": 8541,
+      "astId": 8554,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "poolA",
       "offset": 0,
@@ -97,7 +97,7 @@
       "type": "t_struct(PoolInfo)5666_storage"
     },
     {
-      "astId": 8544,
+      "astId": 8557,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "poolB",
       "offset": 0,
@@ -105,7 +105,7 @@
       "type": "t_struct(PoolInfo)5666_storage"
     },
     {
-      "astId": 8547,
+      "astId": 8560,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "rewardTokenB",
       "offset": 0,
@@ -113,7 +113,7 @@
       "type": "t_contract(IERC20)694"
     },
     {
-      "astId": 8552,
+      "astId": 8565,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "userInfoA",
       "offset": 0,
@@ -121,7 +121,7 @@
       "type": "t_mapping(t_address,t_struct(UserInfo)5673_storage)"
     },
     {
-      "astId": 8557,
+      "astId": 8570,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "userInfoB",
       "offset": 0,
@@ -129,7 +129,7 @@
       "type": "t_mapping(t_address,t_struct(UserInfo)5673_storage)"
     },
     {
-      "astId": 8561,
+      "astId": 8574,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "unlockTimeB",
       "offset": 0,
@@ -137,7 +137,7 @@
       "type": "t_mapping(t_address,t_uint256)"
     },
     {
-      "astId": 8565,
+      "astId": 8578,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "stakeTimestampB",
       "offset": 0,
@@ -145,7 +145,7 @@
       "type": "t_mapping(t_address,t_uint256)"
     },
     {
-      "astId": 8569,
+      "astId": 8582,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "lastClaimTime",
       "offset": 0,
@@ -153,7 +153,7 @@
       "type": "t_mapping(t_address,t_uint256)"
     },
     {
-      "astId": 8571,
+      "astId": 8584,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "unclaimedFeesB",
       "offset": 0,
@@ -161,7 +161,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8573,
+      "astId": 8586,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "emergencyMode",
       "offset": 0,
@@ -169,7 +169,7 @@
       "type": "t_bool"
     },
     {
-      "astId": 8575,
+      "astId": 8588,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "shutdownMode",
       "offset": 1,
@@ -177,7 +177,7 @@
       "type": "t_bool"
     },
     {
-      "astId": 8577,
+      "astId": 8590,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "pausedAt",
       "offset": 0,
@@ -185,7 +185,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8579,
+      "astId": 8592,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "unpauseAt",
       "offset": 0,
@@ -193,7 +193,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8581,
+      "astId": 8594,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "shutdownAt",
       "offset": 0,
@@ -201,7 +201,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8583,
+      "astId": 8596,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "shutdownFinalized",
       "offset": 0,
@@ -209,7 +209,7 @@
       "type": "t_bool"
     },
     {
-      "astId": 8585,
+      "astId": 8598,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "terminalRewardTime",
       "offset": 0,
@@ -217,7 +217,7 @@
       "type": "t_uint256"
     },
     {
-      "astId": 8587,
+      "astId": 8600,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "writtenOffB",
       "offset": 0,
@@ -249,7 +249,7 @@
       "type": "t_mapping(t_bytes32,t_struct(RoleData)21_storage)"
     },
     {
-      "astId": 6828,
+      "astId": 5709,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "currentAdmin",
       "offset": 0,
@@ -257,7 +257,7 @@
       "type": "t_address"
     },
     {
-      "astId": 7131,
+      "astId": 5712,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "adminModule",
       "offset": 0,
@@ -265,7 +265,7 @@
       "type": "t_address"
     },
     {
-      "astId": 7133,
+      "astId": 5715,
       "contract": "test/EngineHarness.sol:EngineHarness",
       "label": "userModule",
       "offset": 0,

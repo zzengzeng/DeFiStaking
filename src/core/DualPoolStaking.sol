@@ -17,9 +17,6 @@ contract DualPoolStaking is DualPoolRoles {
     using Address for address;
     using SafeERC20 for IERC20;
 
-    address public adminModule;
-    address public userModule;
-
     error SameToken();
     error NotAContract();
     error InvalidTokenDecimals();

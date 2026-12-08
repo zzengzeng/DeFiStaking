@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
+import {DualPoolBase} from "../src/core/DualPoolBase.sol";
 import {BaseTest} from "./BaseTest.sol";
 import {DualPoolStorageLayout} from "../src/core/DualPoolStorageLayout.sol";
 import {DualPoolRoles} from "../src/core/DualPoolRoles.sol";
@@ -61,25 +62,25 @@ contract RolesTest is BaseTest {
 
     function testGrantRoleForbidden() public {
         vm.prank(deployer);
-        vm.expectRevert(abi.encodeWithSelector(DualPoolRoles.RoleUpdateForbidden.selector, ADMIN_ROLE, alice));
+        vm.expectRevert(abi.encodeWithSelector(DualPoolBase.RoleUpdateForbidden.selector, ADMIN_ROLE, alice));
         core.grantRole(ADMIN_ROLE, alice);
     }
 
     function testRevokeRoleForbidden() public {
         vm.prank(deployer);
-        vm.expectRevert(abi.encodeWithSelector(DualPoolRoles.RoleUpdateForbidden.selector, ADMIN_ROLE, alice));
+        vm.expectRevert(abi.encodeWithSelector(DualPoolBase.RoleUpdateForbidden.selector, ADMIN_ROLE, alice));
         core.revokeRole(ADMIN_ROLE, alice);
     }
 
     function testRenounceRoleForbidden() public {
         vm.prank(deployer);
-        vm.expectRevert(abi.encodeWithSelector(DualPoolRoles.RenounceForbidden.selector, ADMIN_ROLE, alice));
+        vm.expectRevert(abi.encodeWithSelector(DualPoolBase.RenounceForbidden.selector, ADMIN_ROLE, alice));
         core.renounceRole(ADMIN_ROLE, alice);
     }
 
     function testRenounceOwnershipForbidden() public {
         vm.prank(deployer);
-        vm.expectRevert(DualPoolRoles.RenounceOwnershipForbidden.selector);
+        vm.expectRevert(DualPoolBase.RenounceOwnershipForbidden.selector);
         core.renounceOwnership();
     }
 

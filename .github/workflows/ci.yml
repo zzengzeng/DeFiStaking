@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Format check
+        run: forge fmt --check
+        continue-on-error: true
+
+      - name: Storage layout (Rule A modules == core, Rule B core == snapshot)
+        run: node script/check-storage-layout.mjs
+
+      - name: Tests
+        run: forge test

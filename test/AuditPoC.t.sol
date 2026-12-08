@@ -5,28 +5,9 @@ import {BaseTest} from "./BaseTest.sol";
 import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
 
-/// @dev A plausible "v2" user module that adds one state variable after the shared layout.
-contract UserModuleV2WithNewVar is DualPoolRewardEngine {
-    address public lastStaker; // lands in slot 51 offset 1 == core `_owner`
-
-    function stakeA(uint256) external {
-        lastStaker = msg.sender;
-    }
-}
-
 /// @notice Audit PoCs (temporary, not part of the suite). Each test PASSES when the reported issue is reproducible.
 contract AuditPoCTest is BaseTest {
-    /// 7) Adding one state var to a module overwrites the core's Ownable `_owner` through delegatecall.
-    function testPoC_ModuleNewVarOverwritesCoreOwner() public {
-        UserModuleV2WithNewVar v2 = new UserModuleV2WithNewVar();
-        vm.prank(deployer);
-        core.setUserModule(address(v2));
-        assertEq(core.owner(), deployer);
-
-        vm.prank(bob);
-        core.stakeA(1);
-        assertEq(core.owner(), bob, "random user became owner of core");
-    }
+    // PoC #1 (module state var overwrote Core `_owner`) fixed via DualPoolBase; regression in ModuleStorage.t.sol.
 
     function _stakeA(address u, uint256 amt) internal {
         deal(address(tokenA), u, amt);

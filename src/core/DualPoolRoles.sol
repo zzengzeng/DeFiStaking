@@ -1,19 +1,12 @@
 // SPDX-License-Identifier:MIT
 pragma solidity ^0.8.20;
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
-import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
-import {DualPoolRewardEngine} from "../core/DualPoolRewardEngine.sol";
+import {DualPoolBase} from "./DualPoolBase.sol";
 
-abstract contract DualPoolRoles is DualPoolRewardEngine, Ownable, AccessControl, ReentrancyGuard {
+/// @dev 仅含角色逻辑，禁止声明线性状态（见 DualPoolBase 存储规则）。
+abstract contract DualPoolRoles is DualPoolBase {
     error SelfTransferForbidden();
-    error RoleUpdateForbidden(bytes32 role, address account);
-    error RenounceForbidden(bytes32 role, address callerConfirm);
-    error RenounceOwnershipForbidden();
     error NotCurrentAdmin(address account);
-
-    /// @notice ADMIN_ROLE 单例持有者（PRD §2 第 10 条）。可用于链上断言 `currentAdmin() == 门面`。
-    address public currentAdmin;
 
     event AdminUpdated(address indexed oldAdmin, address indexed newAdmin);
 
@@ -57,21 +50,5 @@ abstract contract DualPoolRoles is DualPoolRewardEngine, Ownable, AccessControl,
     function transferOwnership(address newOwner) public virtual override onlyRole(DEFAULT_ADMIN_ROLE) nonReentrant {
         if (newOwner == address(0)) revert ZeroAddress();
         _transferOwnership(newOwner);
-    }
-
-    function grantRole(bytes32 role, address account) public pure override {
-        revert RoleUpdateForbidden(role, account);
-    }
-
-    function revokeRole(bytes32 role, address account) public pure override {
-        revert RoleUpdateForbidden(role, account);
-    }
-
-    function renounceRole(bytes32 role, address callerConfirmation) public pure override {
-        revert RenounceForbidden(role, callerConfirmation);
-    }
-
-    function renounceOwnership() public pure override {
-        revert RenounceOwnershipForbidden();
     }
 }

@@ -5,12 +5,17 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {DelegateCallGuard} from "./DelegateCallGuard.sol";
 
-import {DualPoolRewardEngine} from "./DualPoolRewardEngine.sol";
+import {DualPoolBase} from "./DualPoolBase.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Pool, PoolInfo, UserInfo} from "../StakeTypes.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IDualPoolUserModule} from "../interfaces/IDualPoolUserModule.sol";
 
-contract DualPoolUserModule is DualPoolRewardEngine, IDualPoolUserModule, DelegateCallGuard {
+/// @dev 继承 DualPoolBase 以与 Core 逐槽一致；禁止声明线性状态，私有状态须用 ERC-7201。
+contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGuard {
+    /// @dev Ownable 仅作用于模块合约自身（从不使用）的存储；delegatecall 时读写的是 Core 存储。
+    constructor() Ownable(msg.sender) {}
+
     using SafeERC20 for IERC20;
 
     function stakeA(uint256 amount) external onlyDelegateCall {

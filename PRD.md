@@ -1,4 +1,11 @@
-# ERC20 (Staking) 协议需求规格说明书 v1.1.15
+# ERC20 (Staking) 协议需求规格说明书 v1.1.16
+
+> **v1.1.16 修订说明（2026-12-08）**
+>
+> - **§1.5（新增）**：存储布局规则——`DualPoolBase` 为唯一共享存储根，Core 与模块逐槽一致；其他合约禁止线性状态；模块私有状态必须用 ERC-7201；CI 规则 A/B 强制。
+> - **§1.4**：组件表新增 `DualPoolBase`。
+> - **§10.4**：审计 PoC #1（模块存储冲突）关闭，回归测试见 `test/ModuleStorage.t.sol`。
+>
 
 > **v1.1.15 修订说明（2026-12-08）**
 >
@@ -165,12 +172,26 @@
 
 | 组件 | 职责 |
 | --- | --- |
+| **`DualPoolBase`** | 唯一共享存储根：`DualPoolStorageLayout`、`Pausable`、`Ownable`、`AccessControl`、`ReentrancyGuard` 及 `currentAdmin` / `adminModule` / `userModule`；Core 与全部模块都必须继承，见 §1.5 |
 | **`DualPoolStaking`（Core）** | 角色、路由、`delegatecall` 至模块、`_assertInvariantB`、Operator 0h 入口 |
 | **`DualPoolUserModule`** | `stake*` / `withdraw*` / `claimA` / `claimB` / `compoundB` / `forceClaimAll` / `emergencyWithdrawA/B`；维护 `bookedUserRewards*` |
 | **`DualPoolAdminModule`** | 纯奖励注资、治理排期与setter、`forceShutdownFinalize`、`resolveBadDebt` 等；旧 `notifyRewardAmount*` 兼容入口不得继续重排 |
 | **`DualPoolStakingAdmin`** | Timelock 可调用的Admin门面；以不可变 `timelockGovernance` / `timelockSuper` 分别鉴权48h常规与72h超级wrapper，不采用Ownable门面 |
 
 > **实现形态**：当前版本采用模块内联函数而非独立 library。WADP 计算（`_updateWADP`）、费率计算（`_feeBP`）、奖励没收（`_forfeitRewards`）等逻辑直接定义在 `DualPoolUserModule` 中；重锚逻辑在 `DualPoolAdminModule` 中。若未来拆分为 library，须保证存储布局与 delegatecall 语义兼容。
+
+
+### 1.5 存储布局规则（强制）
+
+Core 不可升级而模块可经 72h 超级治理替换，模块以 `delegatecall` 在 Core 存储上执行，因此模块与 Core 的线性存储布局必须**逐槽一致**，否则模块写入会覆盖 Core 的 owner、角色或模块指针（审计 PoC #1）。
+
+1. **唯一存储根**：Core 的全部线性状态只能在 `DualPoolBase` 及其父合约（`DualPoolStorageLayout` / `Pausable` / `Ownable` / `AccessControl` / `ReentrancyGuard`）中声明。Core（`DualPoolRoles`、`DualPoolStaking`）与所有模块都必须继承 `DualPoolBase`。
+2. **禁止线性状态**：`DualPoolRoles`、`DualPoolStaking`、任何模块及测试 harness 不得声明线性状态变量；共享基类不得声明 `immutable`（immutable 存于各自字节码，模块中读取恒为默认值）。
+3. **模块私有状态**：新模块需要的私有状态必须使用 ERC-7201 命名空间（`@custom:storage-location erc7201:dualpool.storage.<module>.<version>`），slot 常量须有测试校验公式；同一命名空间的 struct 只允许来自一份源文件，跨版本只可追加字段。模板见 `test/ModuleStorage.t.sol`。
+4. **部署后冻结**：主网部署后 `DualPoolBase` 线性布局永久冻结，不得增删、重排；替换模块前须通过下述 CI 检查。
+5. **CI 强制**（`script/check-storage-layout.mjs`，经 `check-storage-layout.sh` 调用）：
+   * **规则 A**：每个模块及 `EngineHarness` 的布局必须与 Core **完全相同**（命名空间存储不出现在布局中，因此规则 A 只拦线性变量）。
+   * **规则 B**：Core 及各模块布局与 `snapshots/` 快照一致；仅在部署前、且变更有意为之时用 `--update` 更新快照。
 
 ---
 
@@ -1954,12 +1975,12 @@ error UnexpectedSenderDebit();
 | F11 全套验收 | 原失败回归恢复，无skip掩盖 | 🔄 **进行中**；测试套件见 `test/` 目录 |
 | F12 结算频率与精度 | §3.1/§4.1/§4.2：奖励专用Q、硬份额上限、绝对误差界 | ✅ **已实现**；`REWARD_PRECISION = 1e45`，`MAX_REWARD_SHARES_A/B = 1e45` |
 | F13 指数容量与尺度 | §4.5：整窗headroom、旧尺度迁移边界 | ✅ **已实现**；`scheduleRewards` / `reanchorRewards` 按整窗校验 `newRate ≤ (type(uint256).max − acc) / REWARD_PRECISION / duration`，否则回滚 `RewardIndexCapacity`；仍需补恰好合法/超 1 单位的边界测试 |
-| 审计 PoC 1–8 | `test/AuditPoC.t.sol`：模块存储冲突、暂停冻结退出、Operator 触发 emergency 没收奖励、Shutdown 仍收罚金、部分提前退出没收全部奖励、手续费向下取整为 0、WADP 老仓位庇护新资金、`compoundB` 绕过 TVL cap | ❌ **未关闭**；PoC 通过即代表问题复现。#1 为实现缺陷需直接修复；#2–#8 为设计决策，待 v1.2 决策表定稿后修订规范再改代码，并将 PoC 断言反转为回归测试 |
+| 审计 PoC 1–8 | `test/AuditPoC.t.sol`：模块存储冲突、暂停冻结退出、Operator 触发 emergency 没收奖励、Shutdown 仍收罚金、部分提前退出没收全部奖励、手续费向下取整为 0、WADP 老仓位庇护新资金、`compoundB` 绕过 TVL cap | #1 ✅ **已关闭**：`DualPoolBase` 统一存储根 + CI 规则 A/B，回归测试 `test/ModuleStorage.t.sol`（线性变量无法触及 Core 状态、命名空间隔离、ERC-7201 slot 公式）。#2–#8 ❌ **未关闭**（PoC 通过即代表问题复现）：为设计决策，待 v1.2 决策表定稿后修订规范再改代码，并将 PoC 断言反转为回归测试 |
 | 历史状态 | 修订算法不能替代历史对账 | 本项目为全新部署，无历史状态需迁移 |
 
-**当前实现状态：** 核心功能（F01-F10）已实现并通过单元测试；F11 全套验收与 F13 指数容量需补充边界测试；审计 PoC 1–8 未关闭。实现代码位于 `src/core/` 目录，测试覆盖 `test/` 目录。保留原有双池、模块化、FOT、BadDebt、WADP、锁仓及费用范围。
+**当前实现状态：** 核心功能（F01-F10）已实现并通过单元测试；F11 全套验收与 F13 指数容量需补充边界测试；审计 PoC #2–#8 未关闭。实现代码位于 `src/core/` 目录，测试覆盖 `test/` 目录。保留原有双池、模块化、FOT、BadDebt、WADP、锁仓及费用范围。
 
-**生产就绪条件：** 审计 PoC 1–8 全部关闭并转为回归测试；F11/F13 边界测试通过；完整测试套件无失败；独立安全审计完成；部署清单（§10.5）全部核对通过。
+**生产就绪条件：** 审计 PoC #2–#8 全部关闭并转为回归测试；F11/F13 边界测试通过；完整测试套件无失败；独立安全审计完成；部署清单（§10.5）全部核对通过。
 
 ### 10.5 生产部署安全检查清单
 

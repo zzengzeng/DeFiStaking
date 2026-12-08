@@ -5,13 +5,18 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IDualPoolAdminModule} from "../interfaces/IDualPoolAdminModule.sol";
 import {DelegateCallGuard} from "./DelegateCallGuard.sol";
 
-import {DualPoolRewardEngine} from "./DualPoolRewardEngine.sol";
+import {DualPoolBase} from "./DualPoolBase.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Pool, PoolInfo} from "../StakeTypes.sol";
 
 import {IDualPoolStakingAdmin} from "../interfaces/IDualPoolStakingAdmin.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-contract DualPoolAdminModule is DualPoolRewardEngine, IDualPoolAdminModule, DelegateCallGuard {
+/// @dev 继承 DualPoolBase 以与 Core 逐槽一致；禁止声明线性状态，私有状态须用 ERC-7201。
+contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCallGuard {
+    /// @dev Ownable 仅作用于模块合约自身（从不使用）的存储；delegatecall 时读写的是 Core 存储。
+    constructor() Ownable(msg.sender) {}
+
     error WindowActive();
     error InvalidRate();
     error UnderfundedSchedule();
