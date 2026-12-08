@@ -42,7 +42,9 @@ contract DeepHandler is Test {
     }
 
     function report() external view {
-        for (uint256 i; i < ops_.length; ++i) console2.log(ops_[i], calls[ops_[i]], succ[ops_[i]]);
+        for (uint256 i; i < ops_.length; ++i) {
+            console2.log(ops_[i], calls[ops_[i]], succ[ops_[i]]);
+        }
     }
 
     // ---------------------------------------------------------------- helpers
@@ -76,7 +78,9 @@ contract DeepHandler is Test {
 
     function _allowed(bytes memory err, bytes4[] memory ok) internal pure returns (bool) {
         bytes4 s = _sel(err);
-        for (uint256 i; i < ok.length; ++i) if (ok[i] == s) return true;
+        for (uint256 i; i < ok.length; ++i) {
+            if (ok[i] == s) return true;
+        }
         return false;
     }
 
@@ -292,7 +296,9 @@ contract DeepInvariantTest is BaseTest {
         vm.prank(alice);
         core.setFeeRecipient(treasury);
         address[] memory act = new address[](5);
-        for (uint256 i; i < act.length; ++i) act[i] = makeAddr(string.concat("actor", vm.toString(i)));
+        for (uint256 i; i < act.length; ++i) {
+            act[i] = makeAddr(string.concat("actor", vm.toString(i)));
+        }
         h = new DeepHandler(core, tokenA, tokenB, ops, alice, act);
         targetContract(address(h));
     }
@@ -324,8 +330,8 @@ contract DeepInvariantTest is BaseTest {
         PoolInfo memory a = core.getPool(Pool.A);
         PoolInfo memory b = core.getPool(Pool.B);
         uint256 actual = tokenB.balanceOf(address(core)) + a.badDebt + b.badDebt;
-        uint256 required =
-            b.totalStaked + a.totalPending + b.totalPending + a.availableRewards + b.availableRewards + core.unclaimedFeesB();
+        uint256 required = b.totalStaked + a.totalPending + b.totalPending + a.availableRewards + b.availableRewards
+            + core.unclaimedFeesB();
         assertGe(actual, required, "tokenB insolvent");
         assertGe(tokenA.balanceOf(address(core)), a.totalStaked, "tokenA principal");
 

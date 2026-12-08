@@ -168,7 +168,7 @@ contract RewardScheduleTest is BaseTest {
     function testScheduleWithBadDebtReverts() public {
         (EngineHarness core) = _deployHarness();
         core.seedDebt(Pool.A, 1);
-        core.seedPending(Pool.A, 1);  
+        core.seedPending(Pool.A, 1);
 
         uint256 amount = 100e18;
         uint256 defaultDuration = 30 days;

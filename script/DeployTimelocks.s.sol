@@ -29,19 +29,9 @@ contract DeployTimelocks is Script {
 
         vm.startBroadcast(pk);
 
-        TimelockController gov = new TimelockController(
-            48 hours,
-            govProposers,
-            executors,
-            address(0)  
-        );
+        TimelockController gov = new TimelockController(48 hours, govProposers, executors, address(0));
 
-        TimelockController superLock = new TimelockController(
-            72 hours,
-            superProposers,
-            executors,
-            address(0)
-        );
+        TimelockController superLock = new TimelockController(72 hours, superProposers, executors, address(0));
 
         vm.stopBroadcast();
 

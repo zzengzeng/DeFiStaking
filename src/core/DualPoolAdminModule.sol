@@ -31,7 +31,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
     event BadDebtResolved(Pool indexed pool, uint256 repayAmount, uint256 currentTime);
     event BadDebtResolvedTotal(uint256 totalRepaid, uint256 currentTime);
 
-    function setLockDuration(uint256 newLockDuration) external onlyDelegateCall override {
+    function setLockDuration(uint256 newLockDuration) external override onlyDelegateCall {
         if (newLockDuration == 0 || newLockDuration > MAX_LOCK_DURATION) {
             revert InvalidLockDuration();
         }
@@ -41,7 +41,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         emit LockDurationUpdated(oldLockDuration, newLockDuration, block.timestamp);
     }
 
-    function setFeeRecipient(address newFeeRecipient) external onlyDelegateCall override {
+    function setFeeRecipient(address newFeeRecipient) external override onlyDelegateCall {
         if (newFeeRecipient == address(0)) revert ZeroAddress();
         if (newFeeRecipient == address(this)) revert InvalidFeeRecipient();
         address oldFeeRecipient = feeRecipient;
@@ -49,35 +49,35 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         emit FeeRecipientUpdated(oldFeeRecipient, newFeeRecipient, block.timestamp);
     }
 
-    function setMaxTransferFeeBP(uint256 newMaxTransferFeeBP) external onlyDelegateCall override {
+    function setMaxTransferFeeBP(uint256 newMaxTransferFeeBP) external override onlyDelegateCall {
         if (newMaxTransferFeeBP > BASIS_POINTS) revert InvalidMaxTransferFeeBP();
         uint256 old = maxTransferFeeBP;
         maxTransferFeeBP = newMaxTransferFeeBP;
         emit MaxTransferFeeBPUpdated(old, newMaxTransferFeeBP, block.timestamp);
     }
 
-    function setMinClaimAmount(uint256 newMinClaimAmount) external onlyDelegateCall override {
+    function setMinClaimAmount(uint256 newMinClaimAmount) external override onlyDelegateCall {
         if (newMinClaimAmount > MAX_MIN_CLAIM_AMOUNT) revert InvalidMinClaimAmount();
         uint256 old = minClaimAmount;
         minClaimAmount = newMinClaimAmount;
         emit MinClaimAmountUpdated(old, newMinClaimAmount, block.timestamp);
     }
 
-    function setMaxTVLCap(Pool pool, uint256 newMaxTVLCap) external onlyDelegateCall override {
+    function setMaxTVLCap(Pool pool, uint256 newMaxTVLCap) external override onlyDelegateCall {
         PoolInfo storage p = _pool(pool);
         uint256 old = p.maxTVLCap;
         p.maxTVLCap = newMaxTVLCap;
         emit MaxTVLCapUpdated(pool, old, newMaxTVLCap, block.timestamp);
     }
 
-    function setMinStakeAmount(Pool pool, uint256 newMinStakeAmount) external onlyDelegateCall override {
+    function setMinStakeAmount(Pool pool, uint256 newMinStakeAmount) external override onlyDelegateCall {
         PoolInfo storage p = _pool(pool);
         uint256 old = p.minStakeAmount;
         p.minStakeAmount = newMinStakeAmount;
         emit MinStakeAmountUpdated(pool, old, newMinStakeAmount, block.timestamp);
     }
 
-    function setRewardDuration(Pool pool, uint256 newRewardDuration) external onlyDelegateCall override {
+    function setRewardDuration(Pool pool, uint256 newRewardDuration) external override onlyDelegateCall {
         PoolInfo storage p = _pool(pool);
         uint256 old = p.rewardDuration;
         if (
@@ -90,7 +90,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         emit RewardDurationUpdated(pool, old, newRewardDuration, block.timestamp);
     }
 
-    function setFees(uint256 penaltyBP, uint256 withdrawBP, uint256 midTermBP) external onlyDelegateCall override {
+    function setFees(uint256 penaltyBP, uint256 withdrawBP, uint256 midTermBP) external override onlyDelegateCall {
         if (penaltyBP > MAX_EARLY_EXIT_PENALTY_BP) revert InvalidPenaltyFee();
         if (withdrawBP > MAX_WITHDRAW_BP) revert InvalidWithdrawFee();
         if (midTermBP > MAX_MIDTERM_BP) revert InvalidMidTermFee();
@@ -101,7 +101,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         emit FeesUpdated(penaltyBP, withdrawBP, midTermBP, block.timestamp);
     }
 
-    function setMinEarlyExitAmountB(uint256 newMinEarlyExitAmountB) external onlyDelegateCall override {
+    function setMinEarlyExitAmountB(uint256 newMinEarlyExitAmountB) external override onlyDelegateCall {
         if (penaltyFeeBP > 0 && newMinEarlyExitAmountB < _minExitForPenalty(penaltyFeeBP)) {
             revert InvalidMinEarlyExitAmount();
         }
@@ -115,7 +115,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         return (BASIS_POINTS + penaltyBP - 1) / penaltyBP;
     }
 
-    function scheduleRewards(Pool pool, uint256 duration) external onlyDelegateCall override {
+    function scheduleRewards(Pool pool, uint256 duration) external override onlyDelegateCall {
         if (emergencyMode || shutdownMode) revert WrongState();
 
         _updateGlobalA();
@@ -153,7 +153,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         emit RewardScheduled(pool, effectiveDuration, newRate, time, p.periodFinish);
     }
 
-    function activateShutdown() external onlyDelegateCall override {
+    function activateShutdown() external override onlyDelegateCall {
         if (!emergencyMode) revert WrongState();
         if (shutdownMode) revert AlreadyShutDown();
         shutdownMode = true;
@@ -161,7 +161,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         emit ShutdownActivated(msg.sender, shutdownAt, block.timestamp);
     }
 
-    function claimFees() external onlyDelegateCall override {
+    function claimFees() external override onlyDelegateCall {
         if (emergencyMode || shutdownMode) revert WrongState();
 
         if (feeRecipient == address(0)) revert ZeroAddress();
@@ -186,7 +186,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         emit FeesClaimed(msg.sender, feeRecipient, amount, block.timestamp);
     }
 
-    function cancelRewardSchedule(Pool pool) external onlyDelegateCall override {
+    function cancelRewardSchedule(Pool pool) external override onlyDelegateCall {
         if (emergencyMode || shutdownMode) revert WrongState();
 
         _updateGlobalA();
@@ -205,7 +205,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         emit RewardScheduleCancelled(pool, remainingBudget, time);
     }
 
-    function rebalanceBudgets(Pool from, Pool to, uint256 amt) external onlyDelegateCall override {
+    function rebalanceBudgets(Pool from, Pool to, uint256 amt) external override onlyDelegateCall {
         if (emergencyMode || shutdownMode) revert WrongState();
         if (from == to) revert SamePool();
         if (amt == 0) revert ZeroAmount();
@@ -234,7 +234,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         emit BudgetRebalanced(from, to, amt, time);
     }
 
-    function recoverToken(IERC20 token, address to, uint256 amount) external onlyDelegateCall override{
+    function recoverToken(IERC20 token, address to, uint256 amount) external override onlyDelegateCall {
         if (amount == 0 || to == address(0) || to == address(this)) revert InvalidRecovery();
 
         if (address(token) == address(poolA.stakingToken)) {
@@ -257,7 +257,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         emit TokenRecovered(address(token), to, amount);
     }
 
-    function resolveBadDebt(address payer, uint256 amount) external onlyDelegateCall override {
+    function resolveBadDebt(address payer, uint256 amount) external override onlyDelegateCall {
         address governancePayer = IDualPoolStakingAdmin(msg.sender).timelockGovernance();
         if (payer != governancePayer || payer == address(0) || payer == address(this)) revert InvalidPayer();
         if (amount == 0) revert ZeroAmount();
@@ -292,7 +292,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         _assertInvariantB();
     }
 
-    function reanchorRewards(Pool pool) external onlyDelegateCall override {
+    function reanchorRewards(Pool pool) external override onlyDelegateCall {
         if (emergencyMode || shutdownMode) revert WrongState();
 
         _updateGlobalA();
@@ -347,7 +347,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         emit RewardReanchored(pool, wasActive, duration, newRate, time, poolInfo.periodFinish);
     }
 
-    function forceShutdownFinalize() external onlyDelegateCall override {
+    function forceShutdownFinalize() external override onlyDelegateCall {
         if (!shutdownMode) revert NotShutdown();
         if (shutdownFinalized) revert AlreadyFinalized();
         if (block.timestamp < shutdownAt + SHUTDOWN_GRACE_PERIOD) revert GracePeriodNotMet();

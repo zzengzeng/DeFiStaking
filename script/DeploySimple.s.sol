@@ -5,7 +5,10 @@ import {Script, console2} from "forge-std/Script.sol";
 
 contract SimpleContract {
     uint256 public value;
-    constructor() { value = 123; }
+
+    constructor() {
+        value = 123;
+    }
 }
 
 contract DeploySimple is Script {

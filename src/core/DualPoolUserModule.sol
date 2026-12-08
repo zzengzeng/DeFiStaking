@@ -139,7 +139,7 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
         emit Withdrawn(msg.sender, Pool.A, amount, 0, false);
     }
 
-    function withdrawB(uint256 amount) external onlyDelegateCall{
+    function withdrawB(uint256 amount) external onlyDelegateCall {
         if (emergencyMode && !shutdownMode) revert EmergencyStatus();
         if (!shutdownMode && paused()) revert PausedStatus();
 
@@ -266,11 +266,11 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
         emit Claimed(msg.sender, paidA, paidB, block.timestamp);
     }
 
-    function claimA() external onlyDelegateCall{
+    function claimA() external onlyDelegateCall {
         _claim(Pool.A);
     }
 
-    function claimB() external onlyDelegateCall{
+    function claimB() external onlyDelegateCall {
         _claim(Pool.B);
     }
 
@@ -286,7 +286,7 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
         }
     }
 
-    function forceClaimAll() external onlyDelegateCall{
+    function forceClaimAll() external onlyDelegateCall {
         _requireClaimableState();
         _requireCooldown();
 
@@ -361,7 +361,7 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
         );
     }
 
-    function emergencyWithdrawA() external onlyDelegateCall{
+    function emergencyWithdrawA() external onlyDelegateCall {
         if (!emergencyMode || shutdownMode) revert WrongState();
         _updateGlobalA();
         _settleUserA(msg.sender);
@@ -393,7 +393,7 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
         emit EmergencyWithdrawn(msg.sender, Pool.A, principal, forfeited, block.timestamp);
     }
 
-    function emergencyWithdrawB() external onlyDelegateCall{
+    function emergencyWithdrawB() external onlyDelegateCall {
         if (!emergencyMode || shutdownMode) revert WrongState();
 
         _updateGlobalB();
@@ -428,7 +428,7 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
         emit EmergencyWithdrawn(msg.sender, Pool.B, principal, forfeited, block.timestamp);
     }
 
-    function compoundB() external onlyDelegateCall{
+    function compoundB() external onlyDelegateCall {
         if (paused() || emergencyMode || shutdownMode) revert WrongState();
         _requireCooldown();
 
