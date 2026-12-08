@@ -4,6 +4,14 @@ pragma solidity ^0.8.20;
 import {Script, console2} from "forge-std/Script.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 
+// Deploy command:
+// forge script script/DeployTimelocks.s.sol:DeployTimelocks \
+//   --rpc-url $SEPOLIA_RPC_URL \
+//   --broadcast \
+//   --verify \
+//   --skip-simulation \
+//   --gas-estimate-multiplier 130
+
 contract DeployTimelocks is Script {
     function run() external {
         uint256 pk = vm.envUint("PRIVATE_KEY");

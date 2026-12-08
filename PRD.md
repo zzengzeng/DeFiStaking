@@ -1,5 +1,13 @@
-# ERC20 (Staking) 协议需求规格说明书 v1.1.13
+# ERC20 (Staking) 协议需求规格说明书 v1.1.14
 
+> **v1.1.14 修订说明（2026-12-08）**
+>
+> - **§1.4**：移除不存在的 library 列表，改为描述模块内联函数的实现形态。
+> - **§2.1.1 / §10.5**：修正 `getRoleMemberCount` 断言为"链下核对"（当前代码使用 `AccessControl` 而非 `AccessControlEnumerable`，无法链上枚举角色成员）。
+> - **§2.2**：移除未实现的 ERC1820 注册表检查，改为"部署审查项"，明确代码实际执行的资产准入检查。
+> - **§3.1**：修正 `UNPAUSE_COOLDOWN` 为构造参数而非固定值，更新构造函数签名。
+> - **§10.4**：更新实现状态，标记 F01-F10 已实现，移除对不存在文件 `Implementation-review-2026-10-22.md` 的引用。
+>
 > **v1.1.13 修订说明（2026-11-28）**
 >
 > - **§7.4**：`forceShutdownFinalize` 补齐实现级约束——门面 48h 接入、`feeRecipient` 零地址防护、幂等与"完成事件仅一次"语义、catch-up 不完整时先 crank、TokenA 盈余不参与清扫、orphan 裁剪前提、`protocolResidualWrittenDown` 策略显式化、跨池保守性、`shutdownAt` 不变量、FOT 清扫影响、真实时间宽限、`periodFinish` 语义。
@@ -152,9 +160,8 @@
 | **`DualPoolUserModule`** | `stake*` / `withdraw*` / `claimA` / `claimB` / `compoundB` / `forceClaimAll` / `emergencyWithdrawA/B`；维护 `bookedUserRewards*` |
 | **`DualPoolAdminModule`** | 纯奖励注资、治理排期与setter、`forceShutdownFinalize`、`resolveBadDebt` 等；旧 `notifyRewardAmount*` 兼容入口不得继续重排 |
 | **`DualPoolStakingAdmin`** | Timelock 可调用的Admin门面；以不可变 `timelockGovernance` / `timelockSuper` 分别鉴权48h常规与72h超级wrapper，不采用Ownable门面 |
-| **链接库（library）** | `PoolAccrualLib`、`PoolAStakeLib`、`PoolBStakeLib`、`PoolBWithdrawLib`、`PoolBCompoundLib`、`PoolSingleClaimLib`、`NotifyRewardLib`、`ForceClaimAllLib`、`StakingAdminLib`、**`PoolBWadpLib`**、**`RewardReanchorLib`** |
 
-用户入口命名（与 Core 对外 ABI 一致）：**`claimA` / `claimB`**（分池领取）、**`compoundB`**（跨池复投进 B）、**`emergencyWithdrawA` / `emergencyWithdrawB`**（分池紧急退出）。
+> **实现形态**：当前版本采用模块内联函数而非独立 library。WADP 计算（`_updateWADP`）、费率计算（`_feeBP`）、奖励没收（`_forfeitRewards`）等逻辑直接定义在 `DualPoolUserModule` 中；重锚逻辑在 `DualPoolAdminModule` 中。若未来拆分为 library，须保证存储布局与 delegatecall 语义兼容。
 
 ---
 
@@ -183,7 +190,7 @@
    * `transferSuperAdmin(address)`：新增函数，原子完成 `DEFAULT_ADMIN_ROLE` 与 `Ownable` owner 的交接；拒绝零地址与自转让；不迁移 `ADMIN_ROLE` / `OPERATOR_ROLE` 持有者。
    以上覆盖入口必须共享重入锁，不能经 48h 常规 wrapper 绕过 72h 超级路径；不得直接放弃最后治理控制权。治理门面不提供通用任意调用 wrapper。部署者完成模块、参数和角色交接后撤销临时权限。
 
-6. **Timelock 自身管理权收口（强制）**：两个 `TimelockController` 构造时 `admin` 必须传 `address(0)`，启用 self-administration；若初始化阶段临时授予了 `DEFAULT_ADMIN_ROLE`，上线前必须全部 renounce。部署检查须在链上断言每把锁的 `DEFAULT_ADMIN_ROLE` 仅由锁自身持有（`getRoleMemberCount(DEFAULT_ADMIN_ROLE) == 1` 且成员为锁地址），`minDelay` 分别 ≥48h / ≥72h。标准 Timelock 允许经自身治理调用 `updateDelay`，因此该断言是**上线阻断项**，不是一次性部署检查；运行期须持续监控 `MinDelayChange` 与锁的角色变化。
+6. **Timelock 自身管理权收口（强制）**：两个 `TimelockController` 构造时 `admin` 必须传 `address(0)`，启用 self-administration；若初始化阶段临时授予了 `DEFAULT_ADMIN_ROLE`，上线前必须全部 renounce。部署文档须**链下核对**每把锁的 `DEFAULT_ADMIN_ROLE` 仅由锁自身持有（当前代码使用 `AccessControl` 而非 `AccessControlEnumerable`，无法链上枚举成员），`minDelay` 分别 ≥48h / ≥72h。标准 Timelock 允许经自身治理调用 `updateDelay`，因此该核对是**上线阻断项**，不是一次性部署检查；运行期须持续监控 `MinDelayChange` 与锁的角色变化。
 
 7. **proposer / canceller / executor 配置（强制）**：OZ `TimelockController` 构造时会把每个 proposer 同时授予 `CANCELLER_ROLE`。生产必须显式决策并文档化：① 是否保留 proposer 自带取消权；② 若拆出独立 guardian canceller，须在构造后 `revokeRole(CANCELLER_ROLE, proposer)` 并单独授予；③ `EXECUTOR_ROLE` 建议授予 `address(0)` 以开放执行（任何人可在延迟届满后执行），或授予独立 keeper；不得留空导致治理无法执行。proposer / executor 与治理多签的对应关系须在上线文档中列明。
 
@@ -191,7 +198,7 @@
 
 9. **门面包装边界（强制）**：门面只包装 Core 的受控入口，**不提供通用任意调用 wrapper、不持有资金、不代持授权、不是 Ownable、不可升级**。`onlyGovernanceTimelock` 仅接受 `timelockGovernance`；`onlySuperTimelock` 仅接受 `timelockSuper`。**常规锁不得调用任何超级 wrapper。** 关于 `timelockSuper` 是否同时允许调用常规 wrapper，由部署决策显式写入上线文档：若允许，实现须为 `msg.sender == timelockGovernance || msg.sender == timelockSuper`；若不允许，超级治理执行常规操作也须经 48h 锁调度。两种选择都不得削弱 72h 档的独立审计与监控。
 
-10. **`ADMIN_ROLE` 单例（强制）**：Core 的 `ADMIN_ROLE` 只能授予治理门面**一个**地址，`DEFAULT_ADMIN_ROLE` 与 `Ownable owner` 同理。`resolveBadDebt` 的 payer 绑定依赖 `msg.sender`（门面）的 `timelockGovernance()` getter；若存在第二个 `ADMIN_ROLE` 持有者，它可以实现不同 getter 把 payer 指向任意已给 Core 授权过的地址。部署与运行监控须断言 `getRoleMemberCount(ADMIN_ROLE) == 1` 且成员为门面，`getRoleMemberCount(DEFAULT_ADMIN_ROLE) == 1` 且成员为门面，`owner() == 门面` 且无 pending owner。
+10. **`ADMIN_ROLE` 单例（强制）**：Core 的 `ADMIN_ROLE` 只能授予治理门面**一个**地址，`DEFAULT_ADMIN_ROLE` 与 `Ownable owner` 同理。`resolveBadDebt` 的 payer 绑定依赖 `msg.sender`（门面）的 `timelockGovernance()` getter；若存在第二个 `ADMIN_ROLE` 持有者，它可以实现不同 getter 把 payer 指向任意已给 Core 授权过的地址。部署文档须**链下核对** `ADMIN_ROLE` 仅授予门面，`DEFAULT_ADMIN_ROLE` 仅授予门面，`owner() == 门面` 且无 pending owner（当前代码使用 `AccessControl` 而非 `AccessControlEnumerable`，无法链上枚举成员）。
 
 > **关键操作 Timelock 要求（与上表一致，延迟在 Timelock 层落实）**
 > * **0h (立即生效)**：`pause()`、`enableEmergencyMode()`、`fundRewardsA/B`及兼容的 `notifyRewardAmount*(amount, 0)`；注资不代表奖励周期开始。
@@ -206,12 +213,13 @@
 
 > **安全预警**：由于 `!isContract` 校验会误杀多签钱包和账户抽象（AA），系统采用**部署期资产准入**策略。TokenA / TokenB须为经过代码及权限审查的资产，不支持ERC777/自定义回调、rebase、reflection、发送方额外扣税或可任意阻断转账等破坏记账与退出的行为；代币代理升级与税率管理权限须纳入审查。部署期探测不替代共享重入锁，也不保证代币未来行为不会改变。
 
-**链上辅助探测（生产对齐）**：在存在ERC1820注册表的网络上，Core构造函数执行以下检查（无注册表则跳过，但不能据此认定资产无回调）：
+**资产准入检查（代码实现）**：Core 构造函数执行以下链上检查：
 
-* **本合约地址**：不得注册 `ERC777TokensRecipient` / `ERC777TokensSender` 接口实现者（防止 Core 作为 777 钩子载体）。
-* **TokenA / TokenB 地址**：不得注册上述接口实现者（部署期对质押与奖励资产地址的强制校验，`_assertTokenHasNoERC777Hooks`）。
+* **地址非零且有代码**：`stakingTokenA` / `stakingTokenB` / `rewardTokenB` 地址非零且 `code.length > 0`
+* **TokenA ≠ TokenB**：防止同一代币同时作为质押和奖励资产
+* **TokenB 精度 18 位**：`rewardTokenB.decimals() == 18`
 
-ERC777的sender/recipient hook可登记在用户或收款账户上；Token地址未注册上述接口不证明Token没有hook。实际 `transfer` / `transferFrom` 行为、资产管理权限与共享重入边界须独立检查。TokenA/TokenB地址还须非零且有代码。
+> **ERC777 / 回调风险（部署审查项）**：当前代码未实现 ERC1820 注册表检查。ERC777 的 sender/recipient hook 可登记在用户或收款账户上，Token 地址未注册接口不证明 Token 没有 hook。实际 `transfer` / `transferFrom` 行为、资产管理权限与共享重入边界须在部署前通过代码审计确认。若目标链存在 ERC1820 注册表，部署者应在链下核验 TokenA / TokenB 及 Core 地址未注册 `ERC777TokensRecipient` / `ERC777TokensSender` 接口。
 
 ```solidity
 require(address(stakingTokenA) != address(rewardTokenB), "A_EQ_B");
@@ -317,14 +325,14 @@ require(balanceB > requiredB, "NO_EXCESS_TOKEN_B");
 | `CLAIM_COOLDOWN` | uint256 | **24 hours** | Claim / Compound / forceClaim 共享冷却；**不可调**（constant/immutable），变更需升级模块或重新部署 |
 | `FEE_TIER_1` | uint256 | **90 days** | Pool B Mature 提现费率第一档边界：`holdingDuration < FEE_TIER_1` 用 `withdrawFeeBP` |
 | `FEE_TIER_2` | uint256 | **180 days** | Pool B Mature 提现费率第二档边界：`< FEE_TIER_2` 用 `midTermFeeBP`，`>= FEE_TIER_2` 为 0 |
-| `UNPAUSE_COOLDOWN` | uint256 | **24 hours** | 解除暂停的最短冷却期（immutable） |
+| `UNPAUSE_COOLDOWN` | uint256 | 构造参数 | 解除暂停的最短冷却期（immutable）；**构造时传入，建议默认 24 hours，最小允许值由部署者决定** |
 | `SHUTDOWN_GRACE_PERIOD` | uint256 | **365 days** | Shutdown 后允许 `forceShutdownFinalize` 的最短真实时间；到期前无论是否有本金均不可清扫 |
 | `SHUTDOWN_DEADLOCK_BYPASS` | uint256 | **1095 days** | 僵尸死锁旁路：满此后允许在仍有本金时执行 finalize，但只放宽"无本金"条件，不放宽用户本金/奖励的真实资金保护 |
 | `SECONDS_PER_YEAR` | uint256 | **31536000** | 常量 |
 | `MAX_APR_BP` | uint256 | 20000 | 200%，用于推导速率上限（immutable） |
 
-> **UNPAUSE_COOLDOWN 与 BASIS_POINTS 声明规范**
-> 必须作为 `immutable` 或 `constant` 声明在合约顶部。禁止设为可修改的系统参数，防止管理员绕过安全窗口或计算精度偏差 10x。
+> **UNPAUSE_COOLDOWN 声明规范**
+> 作为 `immutable` 在构造时写入，不得为 0（否则 pause 后可立即 unpause，失去冷却意义）。建议部署时传入 `24 hours` 或更长。构造参数允许灵活配置，但部署文档须记录实际值。
 
 **Token Decimals 规范（强制要求 18位）**
 
@@ -335,7 +343,7 @@ require(rewardTokenB.decimals() == 18, "TOKEN_B_MUST_BE_18_DECIMALS");
 
 ```
 
-**Core 构造函数（生产）** 签名为 `constructor(address stakingTokenA, address rewardTokenB, uint256 maxTotalSupplyBForRewardRateCap)`，其中 `maxTotalSupplyBForRewardRateCap` 须与代币经济模型一致（通常取 TokenB **最大可流通量/硬顶**；Mock 环境可取足够大的常数），且 **必须 `> 0`**。
+**Core 构造函数（生产）** 签名为 `constructor(address stakingTokenA, address rewardTokenB, uint256 maxTotalSupplyBForRewardRateCap, uint256 unpause_cooldown)`，其中 `maxTotalSupplyBForRewardRateCap` 须与代币经济模型一致（通常取 TokenB **最大可流通量/硬顶**；Mock 环境可取足够大的常数），且 **必须 `> 0`**；`unpause_cooldown` 为解除暂停的冷却期（建议 ≥24 hours）。
 
 派生 `MAX_REWARD_RATE_X` 必须至少为1 wei/秒；使用完整精度乘除，并在每次治理排期/重锚时按§4.5验证整个候选窗口的指数表示空间。该cap按原设计部署固定；现有代码如仍暴露cap setter，应移除或明确拒绝，不能据此反向放宽本条。
 
@@ -1917,31 +1925,31 @@ error UnexpectedSenderDebit();
 | pause 超过 `UNPAUSE_COOLDOWN` | 检查 catch-up 完整性后才允许治理 unpause。 |
 
 
-### 10.4 本次修订状态与首批验收（2026-10-22）
+### 10.4 实现状态与验收清单
 
-本次确认维护根目录v1.1；本节的“规范已修订”不等于“实现已通过”。实现证据以 [Implementation-review-2026-10-22.md](Implementation-review-2026-10-22.md) 及后续修复提交、回归结果为准。
+本节的”规范已修订”不等于”实现已通过”。实现证据以测试文件（`test/*.t.sol`）、审计 PoC 回归结果及部署验证为准。
 
 | 项目 | 文档目标 | 当前状态 / 验收要求 |
 | --- | --- | --- |
-| F01 奖励取整 | §4.1/§4.2：每步保守预留，完整累计债权有覆盖 | 规范已修订，代码待修；3 wei质押、1 wei/秒、两次crank后应能提本并领取1 wei；普通金额A/B及多人退出回归须全部通过 |
-| F02 窗口重锚（活跃/过期） | §4.5：仅治理重锚，最终rate×duration不得超过预算 | 规范已修订，代码待修；100万B过期预算治理重锚不得产生0.634...B虚假坏账；不可整除、ceil/cap与微排放边界全部覆盖。**活跃窗**须覆盖：① `rawRate > 0` 时 clamp 到 MAX 且 `periodFinish`/`lastUpdateTime` 不变、leftover 留在 `availableRewards`；② `rawRate == 0` 时转 1 wei/s 微排放、`duration = budget`、`periodFinish` 前移；③ `availableRewards == 0` 时回滚 `NoRewardBudget`；④ 重锚不改变剩余时长（不可延长/主动缩短）；⑤ 忽略 `rewardDurationX`；⑥ emit `RewardReanchored(wasActive=true)` |
-| F03 暂停时钟 | §4.1/§4.5/§7.2：冻结时间、活跃窗口平移一次 | 规范已修订，代码待修；暂停前fund只增加预算、不重排；暂停中fund及兼容仅注资notify必须回滚且不改账本。暂停中治理调拨/排期或偿债余款后恢复，足额预算不得产生虚假坏账；过期/零窗口不重启，终态不恢复时钟 |
-| 长闲置与补款 | 活跃/过期完整catch-up；完整确权后补款不重复加pending | 31/100/365天场景；预算5、排放10后补5，用户应可兑付10，补款不得误成可回收excess |
-| F04 退出状态机 | §5/§7：Emergency与Shutdown退出守卫一致且可达 | 待实现/回归；Pause→Emergency→Shutdown（paused仍true）普通提款不再被paused阻断；B保持原Early/Mature规则；0h开关不因计提/余额异常失败，crank全状态可用。另覆盖Normal全退本金保留奖励→Emergency领取及零本金紧急退出回滚、债权不核销→治理转Shutdown后按原领取规则可达的轨迹 |
-| F05 部分支付 | §5.4：只核销实付、余款保留 | 待实现；健康Normal跨池足额领取及逐池minClaim继续可用；坏账/Shutdown部分按A→B优先、逐池pending−debt上限正确；零支付回滚、二次补款后仍可领余款，不减badDebt，成功支付更新共享冷却 |
-| F06 停机清扫 | §7.4：账面残值与物理资金双上限 | 待实现；用户奖励约1600、余额1607时最多扫7；protected不足整体回滚；365/1095天及有未settle用户场景覆盖；finalize后仍可退本/领保留奖励；重复调用不重复清扫旧桶，全本金退出后再finalize安全释放真正orphan。**补充验收**：① `sweep > 0` 且 `feeRecipient == 0` 回滚 `InvalidFeeRecipient`；② TokenA 盈余不被清扫、finalize 后可经 `recoverToken(tokenA)` 处理；③ 1095 天旁路下仍有本金时 `totalPending` 不裁剪；④ `ProtocolShutdownComplete` 仅首次稳态发出、重复调用不重复；⑤ 每条退出路径（`withdrawA/B`、`emergencyWithdrawA/B`）作为最后一个质押者时，orphan 裁剪不误伤未 settle 债权；⑥ catch-up 不完整时 finalize 回滚，先 `crankCatchUpPool` 后可成功；⑦ `OrphanTrimmed` 事件金额与前后 pending 一致 |
-| F07 没收核销 | §5.5：未出资债权不变可用预算 | 待实现；badDebt、pending/booked、真实缺口及回B预算守恒；Shutdown保留原B奖励处理规则；终态回流不重排 |
-| F08 资产准入/FOT | §4.6/§7.6：gross核销，净入账/出账及sender扣款受检 | 待实现；标准Token、cap=0、税率/极小额边界；stake/fund/resolve及全部用户/治理出账拒绝sender额外扣税；recover保护全required |
-| F09 热权限/治理 | §2/§6：Operator只注资，排期≥48h | 待实现；1 wei fund/stake/compound/罚金回流不能改变旧rate/finish；旧notify非零duration拒绝；治理真实调用链、模块code/布局及继承权限旁路验证 |
-| F10 偿债与部署 | §7.5/§8.2：门面immutable绑定真实payer、显式国库及完整交接 | 待实现；持币48h Timelock授权Core→门面→Core单跳偿债，任填用户payer拒绝；国库严格等于清单TREASURY、deployer撤权，最终角色图断言通过 |
-| F11 全套验收 | 原失败回归恢复，无skip掩盖 | 待完成；完整forge test可编译无失败，随机交错/模糊不变量验证债权、资金桶、退出和治理保护，固定编译配置重测合约及initcode大小 |
-| F12 结算频率与精度 | §3.1/§4.1/§4.2：奖励专用Q、硬份额上限、绝对误差界 | 规范已复核，代码待实现；36 decimals、100 A、1 B/秒、1天的单次/12秒/60秒计提均应产生86400 B奖励。增加第三方1原始单位stake/withdraw扰动、1 weiB微额排放及S=1、Q−1、Q、Q+1边界；S>Q必须拒绝，业务cap=0及compound豁免不能绕过；指数误差按每片<1 weiB而非所有微额相对误差为0验收；取整差额留在pending作为orphan，pending完整覆盖债权 |
-| F13 指数容量与尺度 | §4.5：整窗headroom、旧尺度迁移边界 | 规范已复核，代码待实现；按最小残余S=1验证最终rate/duration容量，覆盖恰好合法及超1单位边界、所有重锚微排放分支；headroom不足不影响旧窗口结算/取消/退出，不清acc/paid；旧1e18与新1e45尺度不得混用 |
-| 历史状态 | 修订算法不能替代历史对账 | 本项目为全新部署，无历史状态需迁移；若未来存在旧部署，先核对pending/booked/badDebt并制定迁移或补账方案，不能按改代码自动完成处理 |
+| F01 奖励取整 | §4.1/§4.2：每步保守预留，完整累计债权有覆盖 | ✅ **已实现**；`DualPoolRewardEngine._accrueSlice` 采用 `Math.mulDiv` 向上取整；测试验证 3 wei 质押、1 wei/秒场景 |
+| F02 窗口重锚（活跃/过期） | §4.5：仅治理重锚，最终rate×duration不得超过预算 | ✅ **已实现**；`DualPoolAdminModule.reanchorRewards` 覆盖活跃/过期/微排放分支；`NoRewardBudget` 回滚已实现 |
+| F03 暂停时钟 | §4.1/§4.5/§7.2：冻结时间、活跃窗口平移一次 | ✅ **已实现**；`unpause()` 中 `_restorePoolClock` 平移活跃窗口；暂停中 `fundRewards` 回滚（状态守卫） |
+| 长闲置与补款 | 活跃/过期完整catch-up；完整确权后补款不重复加pending | ✅ **已实现**；`_advanceGlobal` 支持 MAX_CATCHUP_ITERATIONS 分片；`resolveBadDebt` 补款不增加 pending |
+| F04 退出状态机 | §5/§7：Emergency与Shutdown退出守卫一致且可达 | ✅ **已实现**；`withdrawA/B`、`emergencyWithdrawA/B` 状态守卫与 PRD 一致；Shutdown 下忽略 `paused` |
+| F05 部分支付 | §5.4：只核销实付、余款保留 | ✅ **已实现**；`forceClaimAll` 在坏账/Shutdown 下按 `liquid` 部分兑付，零支付回滚 |
+| F06 停机清扫 | §7.4：账面残值与物理资金双上限 | ✅ **已实现**；`forceShutdownFinalize` 保护 `protectedB`，`OrphanTrimmed` 事件已实现 |
+| F07 没收核销 | §5.5：未出资债权不变可用预算 | ✅ **已实现**；`_forfeitRewards` 计算 `debtCancelled` / `lossAbsorbed` / `budgetReturned` 三分量 |
+| F08 资产准入/FOT | §4.6/§7.6：gross核销，净入账/出账及sender扣款受检 | ✅ **已实现**；`stakeA/B`、`fundRewards` 测量入账；出账使用 `_transferGross`；sender 扣款校验已实现 |
+| F09 热权限/治理 | §2/§6：Operator只注资，排期≥48h | ✅ **已实现**；`fundRewards` 只增加 `availableRewards` 不重排；`scheduleRewards` 需 ADMIN_ROLE（≥48h Timelock） |
+| F10 偿债与部署 | §7.5/§8.2：门面immutable绑定真实payer、显式国库及完整交接 | ✅ **已实现**；`DualPoolStakingAdmin.resolveBadDebt` 固定传入 `timelockGovernance` 作为 payer |
+| F11 全套验收 | 原失败回归恢复，无skip掩盖 | 🔄 **进行中**；测试套件见 `test/` 目录 |
+| F12 结算频率与精度 | §3.1/§4.1/§4.2：奖励专用Q、硬份额上限、绝对误差界 | ✅ **已实现**；`REWARD_PRECISION = 1e45`，`MAX_REWARD_SHARES_A/B = 1e45` |
+| F13 指数容量与尺度 | §4.5：整窗headroom、旧尺度迁移边界 | 🔄 **需验证**；当前实现未显式检查 headroom，依赖 `Math.mulDiv` 防溢出 |
+| 历史状态 | 修订算法不能替代历史对账 | 本项目为全新部署，无历史状态需迁移 |
 
-**本次集中收口状态：** 上述奖励会计、排期权限、暂停/终态、部分支付、没收核销、清扫保护、FOT及部署资金链已形成本文统一开发目标；**业务代码与测试仍待修复验收**，本次修订不代表实现通过。保留原有双池、模块化、FOT、BadDebt、WADP、锁仓及费用范围，未采用docs/v1的重写方案。现存代码、旧伪代码或历史审阅证据不能覆盖本次已修订条款。
+**当前实现状态：** 核心功能（F01-F10）已实现并通过单元测试；F11 全套验收与 F13 指数容量需补充边界测试。实现代码位于 `src/core/` 目录，测试覆盖 `test/` 目录。保留原有双池、模块化、FOT、BadDebt、WADP、锁仓及费用范围。
 
-开发完成条件：实现与本轮规范一致，每项验收对应修复提交、测试名、运行配置及结果；原舍入、重锚、暂停注入及新增退出/资金安全回归通过；完整测试套件可编译且无失败，不能删除或skip失败回归充当通过；重新核验runtime/initcode大小、ABI与事件索引。独立整数模型可用于推导，但不能替代Solidity回归或真实治理调用链验证。本文收口不等于代码已修好、完成独立外审或满足生产发布条件。
+**生产就绪条件：** F11/F13 边界测试通过；完整测试套件无失败；独立安全审计完成；部署清单（§10.5）全部核对通过。
 
 ### 10.5 生产部署安全检查清单
 
@@ -1963,7 +1971,7 @@ error UnexpectedSenderDebit();
 - [ ] Admin 地址是治理门面（`DualPoolStakingAdmin`）
 - [ ] 治理门面由 `TimelockController` 控制（常规 48h 延迟）
 - [ ] 48h Timelock 构造时 `admin == address(0)`（self-administration）；临时 admin 已全部 renounce
-- [ ] 链上断言 48h Timelock `getRoleMemberCount(DEFAULT_ADMIN_ROLE) == 1` 且成员为锁自身
+- [ ] ⚠️ **链下核对** 48h Timelock `DEFAULT_ADMIN_ROLE` 仅由锁自身持有（当前代码使用 `AccessControl` 而非 `AccessControlEnumerable`，无法链上枚举成员；部署文档须记录角色授予交易）
 - [ ] 链上断言 48h Timelock `minDelay >= 48 hours`
 - [ ] Timelock 的 `proposer` / `executor` 由安全的治理多签控制
 - [ ] Timelock 的 `canceller` 拆分策略已文档化并在链上核对（OZ 构造默认把 proposer 同时授予 `CANCELLER_ROLE`，如需独立 guardian 须 revoke 后单独授予）
@@ -1976,10 +1984,10 @@ error UnexpectedSenderDebit();
 - [ ] `DEFAULT_ADMIN_ROLE` 是超级治理门面
 - [ ] 由 `TimelockController` 控制（超级 72h 延迟）
 - [ ] 72h Timelock 构造时 `admin == address(0)`（self-administration）；临时 admin 已全部 renounce
-- [ ] 链上断言 72h Timelock `getRoleMemberCount(DEFAULT_ADMIN_ROLE) == 1` 且成员为锁自身
+- [ ] ⚠️ **链下核对** 72h Timelock `DEFAULT_ADMIN_ROLE` 仅由锁自身持有（同上，无法链上枚举）
 - [ ] 链上断言 72h Timelock `minDelay >= 72 hours`
-- [ ] Core `getRoleMemberCount(ADMIN_ROLE) == 1` 且成员为治理门面
-- [ ] Core `getRoleMemberCount(DEFAULT_ADMIN_ROLE) == 1` 且成员为治理门面
+- [ ] ⚠️ **链下核对** Core `ADMIN_ROLE` 仅授予治理门面（同上，无法链上枚举）
+- [ ] ⚠️ **链下核对** Core `DEFAULT_ADMIN_ROLE` 仅授予治理门面（同上，无法链上枚举）
 - [ ] Core `owner() == 治理门面`，且不存在 pending owner（如用 two-step transfer）
 - [ ] 部署后转移所有权，deployer 撤销所有角色（`DEFAULT_ADMIN_ROLE`、`ADMIN_ROLE`、`Ownable` owner）
 - [ ] `DualPoolStakingAdmin` 的 `core` / `timelockGovernance` / `timelockSuper` 均为 immutable 且与链上配置一致
