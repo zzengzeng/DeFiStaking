@@ -9,7 +9,6 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 //   --rpc-url $SEPOLIA_RPC_URL \
 //   --broadcast \
 //   --verify \
-//   --skip-simulation \
 //   --gas-estimate-multiplier 130
 
 contract DeployTimelocks is Script {

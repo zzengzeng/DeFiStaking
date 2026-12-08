@@ -52,6 +52,17 @@ contract ConstructorTest is BaseTest {
         new DualPoolStaking(address(tokenA), address(tokenB), MIN_CAP_FOR_NONZERO_RATE - 1, 24 hours);
     }
 
+    function testConstructorRevertsWhenUnpauseCooldownTooShort() public {
+        vm.expectRevert(DualPoolStaking.UnpauseCooldownTooShort.selector);
+        new DualPoolStaking(address(tokenA), address(tokenB), CAP, 0);
+
+        vm.expectRevert(DualPoolStaking.UnpauseCooldownTooShort.selector);
+        new DualPoolStaking(address(tokenA), address(tokenB), CAP, 1 hours - 1);
+
+        DualPoolStaking c = new DualPoolStaking(address(tokenA), address(tokenB), CAP, 1 hours);
+        assertEq(c.UNPAUSE_COOLDOWN(), 1 hours);
+    }
+
     function testConstructorBindsTokens() public view {
         assertEq(address(core.getPool(Pool.A).stakingToken), address(tokenA));
         assertEq(address(core.getPool(Pool.B).stakingToken), address(tokenB));

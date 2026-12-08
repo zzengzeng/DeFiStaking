@@ -165,4 +165,33 @@ contract RolesTest is BaseTest {
         vm.expectRevert();
         core.setAdmin(bob, true);
     }
+
+    function testSetAdminIsSingletonReplace() public {
+        assertEq(core.currentAdmin(), alice);
+        vm.prank(deployer);
+        core.setAdmin(bob, true);
+        assertEq(core.currentAdmin(), bob);
+        assertTrue(core.hasRole(ADMIN_ROLE, bob));
+        assertFalse(core.hasRole(ADMIN_ROLE, alice));
+    }
+
+    function testSetAdminSameHolderIsNoop() public {
+        vm.prank(deployer);
+        core.setAdmin(alice, true);
+        assertEq(core.currentAdmin(), alice);
+        assertTrue(core.hasRole(ADMIN_ROLE, alice));
+    }
+
+    function testRevokeNonCurrentAdminReverts() public {
+        vm.prank(deployer);
+        vm.expectRevert(abi.encodeWithSelector(DualPoolRoles.NotCurrentAdmin.selector, bob));
+        core.setAdmin(bob, false);
+    }
+
+    function testRevokeCurrentAdminClearsHolder() public {
+        vm.prank(deployer);
+        core.setAdmin(alice, false);
+        assertEq(core.currentAdmin(), address(0));
+        assertFalse(core.hasRole(ADMIN_ROLE, alice));
+    }
 }

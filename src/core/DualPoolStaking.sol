@@ -24,6 +24,10 @@ contract DualPoolStaking is DualPoolRoles {
     error NotAContract();
     error InvalidTokenDecimals();
     error CapZero();
+    error UnpauseCooldownTooShort();
+
+    /// @notice UNPAUSE_COOLDOWN 构造参数下限（PRD §3.1）
+    uint256 public constant MIN_UNPAUSE_COOLDOWN = 1 hours;
     error RateTooSmall();
 
     error ModuleNotSet();
@@ -45,6 +49,7 @@ contract DualPoolStaking is DualPoolRoles {
         if (_tokenA.code.length == 0 || _tokenB.code.length == 0) revert NotAContract();
         if (IERC20Metadata(_tokenB).decimals() != 18) revert InvalidTokenDecimals();
         if (_cap == 0) revert CapZero();
+        if (unpause_cooldown < MIN_UNPAUSE_COOLDOWN) revert UnpauseCooldownTooShort();
 
         poolA.stakingToken = IERC20(_tokenA);
         poolB.stakingToken = IERC20(_tokenB);

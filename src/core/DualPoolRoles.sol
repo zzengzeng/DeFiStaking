@@ -10,6 +10,12 @@ abstract contract DualPoolRoles is DualPoolRewardEngine, Ownable, AccessControl,
     error RoleUpdateForbidden(bytes32 role, address account);
     error RenounceForbidden(bytes32 role, address callerConfirm);
     error RenounceOwnershipForbidden();
+    error NotCurrentAdmin(address account);
+
+    /// @notice ADMIN_ROLE 单例持有者（PRD §2 第 10 条）。可用于链上断言 `currentAdmin() == 门面`。
+    address public currentAdmin;
+
+    event AdminUpdated(address indexed oldAdmin, address indexed newAdmin);
 
     event SuperAdminTransferred(address indexed oldSuperAdmin, address indexed newSuperAdmin, uint256 currentTime);
 
@@ -17,8 +23,19 @@ abstract contract DualPoolRoles is DualPoolRewardEngine, Ownable, AccessControl,
 
     function setAdmin(address newAdmin, bool enabled) external onlyRole(DEFAULT_ADMIN_ROLE) nonReentrant {
         if (newAdmin == address(0)) revert ZeroAddress();
-        if (enabled) _grantRole(ADMIN_ROLE, newAdmin);
-        else _revokeRole(ADMIN_ROLE, newAdmin);
+        address oldAdmin = currentAdmin;
+        if (enabled) {
+            if (oldAdmin == newAdmin) return;
+            // 替换式授予：新持有者生效的同时撤销旧持有者，保证 ADMIN_ROLE 始终至多一个地址
+            if (oldAdmin != address(0)) _revokeRole(ADMIN_ROLE, oldAdmin);
+            _grantRole(ADMIN_ROLE, newAdmin);
+            currentAdmin = newAdmin;
+        } else {
+            if (oldAdmin != newAdmin) revert NotCurrentAdmin(newAdmin);
+            _revokeRole(ADMIN_ROLE, newAdmin);
+            currentAdmin = address(0);
+        }
+        emit AdminUpdated(oldAdmin, currentAdmin);
     }
 
     function setOperator(address newOperator, bool enabled) external onlyRole(DEFAULT_ADMIN_ROLE) nonReentrant {
