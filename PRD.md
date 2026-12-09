@@ -6,8 +6,9 @@
 > - **§4.4**：WADP 新增"旧起点封顶"——超过 `FEE_TIER_2`（180 天）的资历不能转移给新资金，防止老仓位无限庇护新资金免手续费。修正示例计算：200 天封顶为 180 天，与新资金平均后新起点约 90 天。
 > - **§5.3.2 / §5.3.3**：罚金与手续费公式改为 `Math.mulDiv(..., Math.Rounding.Ceil)` 向上取整，防止小额提现零手续费漏洞（PoC #6）。
 > - **§5.3.2**：Early Exit 取消奖励没收，改为"仅收罚金、奖励保留"。理由：`claimB` 在锁定期内可用，用户可先领奖再退本，没收形同虚设。
+> - **§5.4**：CompoundB 新增业务 TVL cap 检查，仅豁免 `minStakeAmountB`（PoC #8）。
 > - **§7.4**：Shutdown 下 Pool B 免罚金、免手续费、免没收奖励（单调性原则）。
-> - **§10.4**：审计 PoC #4（Shutdown 免罚金）、#5（Early Exit 奖励保留）、#6（手续费 Ceil）、#7（WADP 资历封顶）已关闭并转为回归测试。编号统一按决策表顺序。
+> - **§10.4**：审计 PoC #4（Shutdown 免罚金）、#5（Early Exit 奖励保留）、#6（手续费 Ceil）、#7（WADP 资历封顶）、#8（Compound 尊重 TVL cap）已关闭并转为回归测试。编号统一按决策表顺序。
 >
 > **v1.1.16 修订说明（2026-12-08）**
 >
@@ -389,7 +390,7 @@ require(rewardTokenB.decimals() == 18, "TOKEN_B_MUST_BE_18_DECIMALS");
 
 对于TokenA，decimals不作统一18位限制，本金仍按原始最小单位记录；支持范围必须同时满足 `totalStakedA <= MAX_REWARD_SHARES_A`。B池同样受其数值硬上限约束。资产准入和前端须将该原始单位上限换算披露，不承诺任意精度下的任意质押量都能表示；36 decimals的100 A（原始量1e38）在本版上限1e45以内。
 
-该硬上限覆盖所有增加本金的路径，包括FOT实收及compound；`maxTVLCap=0`和复投的业务cap豁免均不能绕过。提高奖励精度而不限制原始总份额，仍可能重现零指数排放；仅限制TokenA decimals也不能替代本条。
+该硬上限覆盖所有增加本金的路径，包括FOT实收及compound；`maxTVLCap=0` 不能绕过。提高奖励精度而不限制原始总份额，仍可能重现零指数排放；仅限制TokenA decimals也不能替代本条。
 
 **Pool 枚举类型**
 
@@ -484,10 +485,10 @@ uint256 public minClaimAmount;        // 合约初始值为 0（无门槛）；A
 | `feeRecipient` | address | Pool B 提现手续费接收地址（`unclaimedFeesB` → `claimFees`） | 显式配置国库，非零且非Core；后续Admin变更≥48h Timelock，不得默认遗留部署钱包 |
 | `minEarlyExitAmountB` | uint256 | **仅 Pool B**：最小提前退出量 | 用于业务风控；罚金采用向上取整，任意正数金额均产生 ≥1 wei 罚金 |
 
-> **Pool B 罚金与没收奖励路由（目标规则）**
-> * 提前退出没收的 `userB.rewards` 中可安全回流的已出资部分，与early-exit本金罚金 → `poolB.availableRewards`；按§2.2区分badDebt与实物缺口，不自动重排。
+> **Pool B 罚金与奖励路由**
+> * Early Exit 本金罚金 → `poolB.availableRewards`；**奖励保留**，由用户通过 `claimB` 领取。
 > * 锁定期后的 tiered 提现手续费 → `unclaimedFeesB`，由治理 `claimFees` 扫至 `feeRecipient`。
-> * Emergency放弃的A/B池奖励中可安全回流的部分 → `poolB.availableRewards`（见§7.3）；终态不恢复新增排放。
+> * Emergency 放弃的 A/B 池奖励中可安全回流的部分 → `poolB.availableRewards`（见§7.3）；终态不恢复新增排放。
 
 > **罚金向上取整**：自 v1.1.18 起，罚金与手续费均采用 `Math.Rounding.Ceil` 计算。任意正数提现金额均产生 ≥1 wei 手续费/罚金，不再需要 `minEarlyExitAmountB` 与 `penaltyFeeBP` 的联动校验。极小额提现（如 1 wei）可能导致 `fee == amount`，用户实收为 0，前端应提示。 
 > 
@@ -878,6 +879,8 @@ require(maxTVLCapX == 0 || totalStakedX + received <= maxTVLCapX, "CAP_EXCEEDED"
   require(rA + rB > 0)
   require(totalStakedB <= MAX_REWARD_SHARES_B, "REWARD_SHARE_LIMIT")
   require(rA + rB <= MAX_REWARD_SHARES_B - totalStakedB, "REWARD_SHARE_LIMIT")
+  // 业务 TVL cap 检查（v1.1.18 新增）
+  require(maxTVLCapB == 0 || totalStakedB + rA + rB <= maxTVLCapB, "CAP_EXCEEDED")
   // 必须先校验负债可用性，revert 时无需回滚清零操作
   require(totalPendingA >= rA, "INSUFFICIENT_PENDING_A")
   require(totalPendingB >= rB, "INSUFFICIENT_PENDING_B")
@@ -902,11 +905,9 @@ require(maxTVLCapX == 0 || totalStakedX + received <= maxTVLCapX, "CAP_EXCEEDED"
   userRewardPaidA[user] = accRewardPerTokenA 
   userRewardPaidB[user] = accRewardPerTokenB 
 
-步骤 8：结转本金 (UX 优化：豁免外部 Cap 限制)
-  // 说明：此豁免仅适用于由已确权奖励转化而来的内部复利，绝不适用于任何外部 stakeB 转入行为。
-  // 只豁免业务TVL cap 与 minStakeAmountB（无外部转账、无 dust 攻击面）；
-  // 步骤4的奖励数值硬上限与 MAX_REWARD_SHARES_B 不可豁免，超限整笔回滚并保留原奖励。
-  // 旨在防止池子接近饱满时直接卡死用户的自动复投。
+步骤 8：结转本金
+  // 说明：复投仅豁免 minStakeAmountB（无外部转账、无 dust 攻击面）。
+  // 业务 TVL cap 与 MAX_REWARD_SHARES_B 不可豁免，已在步骤 4 校验，超限整笔回滚并保留原奖励。
   userStakedB_before = userStakedB[user]
   userStakedB[user] += (rA + rB)
   totalStakedB += (rA + rB)
@@ -1802,7 +1803,6 @@ error InvalidRewardDuration();
 error InvalidPenaltyFee();
 error InvalidWithdrawFee();
 error InvalidMidTermFee();
-error InvalidMinEarlyExitAmount();
 
 // ── 质押 / 提现 / 奖励账本 ────────────────────────────────
 error BelowMinStake();
@@ -1888,7 +1888,7 @@ error UnexpectedSenderDebit();
 | **空池首笔注入** | 空池不释放奖励；首笔stake只结算旧区间并增加份额，不自动重排。需要新窗或重锚时由≥48h治理通过scheduleRewardsA/B或reanchorRewardsA/B按§4.5执行，速率及总排放受预算约束，不承诺用户实际APR上限。 |
 | **巨鲸追加仓位** | 取 `max(oldUnlock, now+lockDuration)`。大额资金追加无法压缩原有解锁时间，强制遵守锁定期限。 |
 | **WADP 与 Lock 差异** | 属故意设计：提现费率由 WADP 加权更新（平滑后退），而锁定周期受 `Rolling Lock` 约束全额延长。 |
-| **CompoundB 豁免 Cap** | 复投豁免业务TVL cap，仍强制执行MAX_REWARD_SHARES_B数值硬上限；超限整笔回滚，奖励保留供分池领取，不静默截断或核销。 |
+| **CompoundB 与 Cap** | 复投仅豁免 `minStakeAmountB`；**业务 TVL cap 与 MAX_REWARD_SHARES_B 均强制执行**（v1.1.18）。超限整笔回滚，奖励保留供分池领取，不静默截断或核销。 |
 | **Pause + Emergency** | 非Shutdown的Emergency紧急退出无视paused；Shutdown改用普通退出并同样无视paused，B仍按真实锁期和原Early/Mature规则。terminalRewardTime永久不变。 |
 | **WithdrawB 罚金闭环** | Normal下Early Exit仅收本金罚金，**奖励保留**；罚金进入 `availableRewardsB`，不自动重排。Shutdown前期仍按原B退出规则；finalize满365天后旧仓位自然已超过锁期/费率年龄，终态不重排。 |
 | **坏账期 Claim** | 普通claim在任一侧badDebt>0时阻断；forceClaimAll健康Normal仍支持足额跨池领取并逐池检查minClaim；坏账/Shutdown才保护各桶后部分支付，按A→B优先且逐池不得超过pending−badDebt；未付保留，付款不减badDebt，零支付回滚。 |
@@ -2004,12 +2004,12 @@ error UnexpectedSenderDebit();
 | F11 全套验收 | 原失败回归恢复，无skip掩盖 | 🔄 **进行中**；测试套件见 `test/` 目录 |
 | F12 结算频率与精度 | §3.1/§4.1/§4.2：奖励专用Q、硬份额上限、绝对误差界 | ✅ **已实现**；`REWARD_PRECISION = 1e45`，`MAX_REWARD_SHARES_A/B = 1e45` |
 | F13 指数容量与尺度 | §4.5：整窗headroom、旧尺度迁移边界 | ✅ **已实现**；`scheduleRewards` / `reanchorRewards` 按整窗校验 `newRate ≤ (type(uint256).max − acc) / REWARD_PRECISION / duration`，否则回滚 `RewardIndexCapacity`；仍需补恰好合法/超 1 单位的边界测试 |
-| 审计 PoC 1–8 | `test/AuditPoC.t.sol`：模块存储冲突、暂停冻结退出、Operator 触发 emergency 没收奖励、Shutdown 免罚金、部分提前退出奖励保留、手续费向上取整、WADP 资历封顶、`compoundB` 绕过 TVL cap | #1 ✅ **已关闭**：`DualPoolBase` 统一存储根 + CI 规则 A/B，回归测试 `test/ModuleStorage.t.sol`。#4 ✅ **已关闭**：Shutdown 免罚金/免手续费/免没收（单调性原则 §7.4）。#5 ✅ **已关闭**：Early Exit 不没收奖励（§5.3.2）。#6 ✅ **已关闭**：手续费与罚金改为 `Math.Rounding.Ceil` 向上取整，小额提现不再零手续费。#7 ✅ **已关闭**：WADP 旧起点封顶（§4.4），超过 180 天的资历不能转移给新资金。#2/#3/#8 ❌ **未关闭**（PoC 通过即代表问题复现）：为设计决策，待 v1.2 决策表定稿后修订规范再改代码。 |
+| 审计 PoC 1–8 | `test/AuditPoC.t.sol`：模块存储冲突、暂停冻结退出、Operator 触发 emergency 没收奖励、Shutdown 免罚金、部分提前退出奖励保留、手续费向上取整、WADP 资历封顶、compoundB 尊重 TVL cap | #1 ✅ **已关闭**：`DualPoolBase` 统一存储根 + CI 规则 A/B，回归测试 `test/ModuleStorage.t.sol`。#4 ✅ **已关闭**：Shutdown 免罚金/免手续费/免没收（单调性原则 §7.4）。#5 ✅ **已关闭**：Early Exit 不没收奖励（§5.3.2）。#6 ✅ **已关闭**：手续费与罚金改为 `Math.Rounding.Ceil` 向上取整。#7 ✅ **已关闭**：WADP 旧起点封顶（§4.4）。#8 ✅ **已关闭**：CompoundB 新增业务 TVL cap 检查（§5.4 v1.1.18）。#2/#3 ❌ **未关闭**（PoC 通过即代表问题复现）：为设计决策，待 v1.2 决策表定稿后修订规范再改代码。 |
 | 历史状态 | 修订算法不能替代历史对账 | 本项目为全新部署，无历史状态需迁移 |
 
-**当前实现状态：** 核心功能（F01-F10）已实现并通过单元测试；F11 全套验收与 F13 指数容量需补充边界测试；审计 PoC #2–#8 未关闭。实现代码位于 `src/core/` 目录，测试覆盖 `test/` 目录。保留原有双池、模块化、FOT、BadDebt、WADP、锁仓及费用范围。
+**当前实现状态：** 核心功能（F01-F10）已实现并通过单元测试；F11 全套验收与 F13 指数容量需补充边界测试；审计 PoC #2/#3 未关闭。实现代码位于 `src/core/` 目录，测试覆盖 `test/` 目录。保留原有双池、模块化、FOT、BadDebt、WADP、锁仓及费用范围。
 
-**生产就绪条件：** 审计 PoC #2–#8 全部关闭并转为回归测试；F11/F13 边界测试通过；完整测试套件无失败；独立安全审计完成；部署清单（§10.5）全部核对通过。
+**生产就绪条件：** 审计 PoC #2/#3 全部关闭并转为回归测试；F11/F13 边界测试通过；完整测试套件无失败；独立安全审计完成；部署清单（§10.5）全部核对通过。
 
 ### 10.5 生产部署安全检查清单
 

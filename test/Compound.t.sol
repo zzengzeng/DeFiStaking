@@ -329,18 +329,28 @@ contract CompoundTest is BaseTest {
         assertEq(harness.getPool(Pool.B).totalPending, 0);
     }
 
-    function testCompoundBExemptFromMaxTVLCap() public {
-        _stakeA(bob, 100e18);
+    function testCompoundBRespectsTVLCap() public {
+        // 使用 harness 直接设置奖励
+        EngineHarness harness = new EngineHarness(address(tokenA), address(tokenB), CAP, 24 hours);
+        harness.setAdminModule(address(adminModule));
+        harness.setUserModule(address(userModule));
+        harness.setAdmin(alice, true);
 
+        harness.seedUserRewards(Pool.A, bob, 50e18); // bob 有 50e18 的 Pool A 奖励
+        harness.seedPending(Pool.A, 50e18);
+
+        // 设置 Pool B 的 TVL cap 为 1 wei，低于奖励金额
         vm.prank(alice);
-        core.setMaxTVLCap(Pool.A, 1);
+        harness.setMaxTVLCap(Pool.B, 1);
 
-        vm.warp(1000);
-
+        // 复投应因 cap 不足而回滚
         vm.prank(bob);
-        core.compoundB();
-        PoolInfo memory poolInfo = core.getPool(Pool.B);
-        assertGt(poolInfo.totalStaked, 0);
+        vm.expectRevert(DualPoolRewardEngine.CapExceeded.selector);
+        harness.compoundB();
+
+        // 奖励未受影响
+        (, uint256 rewardsAfter,) = harness.userInfoA(bob);
+        assertEq(rewardsAfter, 50e18, "rewards unchanged after revert");
     }
 
     function testCompoundBExemptFromMinStakeAmountB() public {

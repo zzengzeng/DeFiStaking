@@ -4,10 +4,11 @@ pragma solidity ^0.8.20;
 import {BaseTest} from "./BaseTest.sol";
 import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
+import {EngineHarness} from "./EngineHarness.sol";
 
 /// @notice 混合测试文件：部分为回归测试（通过=已修复），部分为未修复 PoC（通过=问题仍存在）。
-/// @dev 已修复：#4 Shutdown 免罚金、#5 Early Exit 奖励保留、#6 手续费向上取整、#7 WADP 资历封顶。
-/// @dev 未修复：#2 暂停退出权、#3 Emergency 没收奖励、#8 compoundB 绕过 TVL cap。
+/// @dev 已修复：#4 Shutdown 免罚金、#5 Early Exit 奖励保留、#6 手续费向上取整、#7 WADP 资历封顶、#8 Compound 尊重 TVL cap。
+/// @dev 未修复：#2 暂停退出权、#3 Emergency 没收奖励。
 /// 待全部修复后，本文件可删除，测试移至正式测试文件。
 contract AuditPoCTest is BaseTest {
     // PoC #1 (module state var overwrote Core `_owner`) fixed via DualPoolBase; regression in ModuleStorage.t.sol.
@@ -151,16 +152,26 @@ contract AuditPoCTest is BaseTest {
         assertEq(core.unclaimedFeesB(), 1e18, "fee charged after seniority cap");
     }
 
-    /// #8) compoundB bypasses Pool B maxTVLCap.
-    function testPoC_CompoundBypassesTVLCap() public {
-        _stakeB(bob, 100e18);
-        _fundAndSchedule(Pool.B, 1000e18, 10 days);
+    /// #8) compoundB respects Pool B maxTVLCap (fixed v1.1.18).
+    ///     Compounding now checks `totalStakedB + rA + rB <= cap`, reverts with CapExceeded if exceeded.
+    function testPoC_CompoundRespectsTVLCap() public {
+        EngineHarness harness = new EngineHarness(address(tokenA), address(tokenB), CAP, 24 hours);
+        harness.setAdminModule(address(adminModule));
+        harness.setUserModule(address(userModule));
+        harness.setAdmin(alice, true);
+
+        harness.seedUserRewards(Pool.A, bob, 50e18);
+        harness.seedPending(Pool.A, 50e18);
+
         vm.prank(alice);
-        core.setMaxTVLCap(Pool.B, 100e18);
-        vm.warp(block.timestamp + 5 days);
+        harness.setMaxTVLCap(Pool.B, 1);
 
         vm.prank(bob);
-        core.compoundB();
-        assertGt(core.getPool(Pool.B).totalStaked, 100e18, "totalStaked exceeds cap");
+        vm.expectRevert(DualPoolRewardEngine.CapExceeded.selector);
+        harness.compoundB();
+
+        // 奖励未受影响
+        (, uint256 rewardsAfter,) = harness.userInfoA(bob);
+        assertEq(rewardsAfter, 50e18, "rewards untouched after revert");
     }
 }

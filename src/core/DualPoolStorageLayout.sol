@@ -74,7 +74,6 @@ abstract contract DualPoolStorageLayout {
     error InvalidPenaltyFee();
     error InvalidWithdrawFee();
     error InvalidMidTermFee();
-    error InvalidMinEarlyExitAmount();
 
     event LockDurationUpdated(uint256 oldLockDuration, uint256 newLockDuration, uint256 currentTime);
     event FeeRecipientUpdated(address indexed oldAddr, address indexed newAddr, uint256 currentTime);
