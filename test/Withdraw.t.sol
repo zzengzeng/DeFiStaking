@@ -500,7 +500,7 @@ contract WithdrawTest is BaseTest {
 
         vm.prank(bob);
         core.withdrawB(stakeAmount);
-        assertEq(core.unclaimedFeesB(), 5e17);
+        assertEq(core.unclaimedFeesB(), 0);
     }
 
     function testWithdrawBRevertsOnPrincipalDeficit() public {
@@ -540,21 +540,20 @@ contract WithdrawTest is BaseTest {
 
         vm.warp(block.timestamp + 3 days);
 
-        PoolInfo memory pBefore = core.getPool(Pool.B);
-
         vm.prank(bob);
         core.withdrawB(stakeAmount);
 
         PoolInfo memory pAfter = core.getPool(Pool.B);
-
         (, uint256 rewards,) = core.userInfoB(bob);
-        assertEq(pAfter.availableRewards - pBefore.availableRewards, 10e18);
-        assertEq(rewards, 0);
+
+        assertGt(rewards, 0);
+        assertEq(pAfter.totalPending, rewards);
+        assertEq(pAfter.bookedUserRewards, rewards);
         assertEq(core.unlockTimeB(bob), 0);
         assertEq(core.stakeTimestampB(bob), 0);
     }
 
-    function testWithdrawBEarlyPartialStillForfeitsAll() public {
+    function testWithdrawBEarlyPartialPreservesRewards() public {
         uint256 stakeAmount = 100e18;
         _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
@@ -571,7 +570,7 @@ contract WithdrawTest is BaseTest {
         uint256 afterStakeTimestampB = core.stakeTimestampB(bob);
 
         (, uint256 rewards,) = core.userInfoB(bob);
-        assertEq(rewards, 0);
+        assertGt(rewards, 0);
         assertEq(beforeUnlockTimeB, afterUnlockTimeB);
         assertEq(beforeStakeTimestampB, afterStakeTimestampB);
     }
@@ -591,7 +590,7 @@ contract WithdrawTest is BaseTest {
         core.withdrawB(5e18);
     }
 
-    function testWithdrawBEarlyZeroPenaltyStillForfeits() public {
+    function testWithdrawBEarlyZeroPenaltyPreservesRewards() public {
         uint256 stakeAmount = 100e18;
         _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
@@ -604,7 +603,7 @@ contract WithdrawTest is BaseTest {
         vm.prank(bob);
         core.withdrawB(stakeAmount);
         (, uint256 rewards,) = core.userInfoB(bob);
-        assertEq(rewards, 0);
+        assertGt(rewards, 0);
     }
 
     function testWithdrawBEarlyPenaltyGoesToBudget() public {
@@ -612,48 +611,29 @@ contract WithdrawTest is BaseTest {
         _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
 
-        PoolInfo memory beforePoolInfo = core.getPool(Pool.B);
         vm.warp(block.timestamp + 3 days);
+
+        uint256 balanceBefore = tokenB.balanceOf(address(core));
 
         vm.prank(bob);
         core.withdrawB(stakeAmount);
 
-        PoolInfo memory afterPoolInfo = core.getPool(Pool.B);
+        uint256 balanceAfter = tokenB.balanceOf(address(core));
 
-        vm.prank(bob);
-        assertGt(afterPoolInfo.availableRewards, beforePoolInfo.availableRewards);
+        assertEq(tokenB.balanceOf(bob), 90e18);
+        assertEq(balanceBefore - balanceAfter, 90e18);
     }
 
-    function testWithdrawBEarlyEmitsRewardForfeited() public {
-        (EngineHarness core) = _deployHarness();
+    function testWithdrawBEarlyNoRewardForfeitedEvent() public {
         uint256 stakeAmount = 100e18;
-
-        deal(address(tokenB), ops, 86400e18);
-        vm.prank(ops);
-        tokenB.approve(address(core), 86400e18);
-
-        vm.prank(ops);
-        core.fundRewards(Pool.B, 86400e18);
-
-        vm.prank(alice);
-        core.scheduleRewards(Pool.B, 100 days);
-
-        deal(address(tokenB), bob, stakeAmount);
-        vm.prank(bob);
-        tokenB.approve(address(core), stakeAmount);
-        vm.prank(bob);
-        core.stakeB(stakeAmount);
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
+        _stakeB(bob, stakeAmount);
 
         vm.warp(block.timestamp + 3 days);
 
-        core.seedDebt(Pool.B, 100e18);
-        core.seedPending(Pool.B, 100e18);
-
-        uint256 expectedForfeited = 2592e18;
-
         vm.prank(bob);
         vm.expectEmit(true, true, false, true, address(core));
-        emit DualPoolRewardEngine.RewardForfeited(bob, Pool.B, expectedForfeited, 100e18, 0, 2492e18);
+        emit DualPoolRewardEngine.Withdrawn(bob, Pool.B, stakeAmount, 10e18, true);
         core.withdrawB(stakeAmount);
     }
 

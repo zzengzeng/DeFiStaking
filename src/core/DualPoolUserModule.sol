@@ -104,8 +104,15 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
         if (oldStaked == 0) return block.timestamp;
         if (addedAmount == 0) return oldTimestamp;
         if (oldTimestamp > block.timestamp) revert InvalidStakeTimestamp();
-        return oldTimestamp
-            + Math.mulDiv(addedAmount, (block.timestamp - oldTimestamp), oldStaked + addedAmount, Math.Rounding.Ceil);
+
+        // 旧起点封顶：超过 FEE_TIER_2 的资历不能转移给新资金
+        uint256 cappedTimestamp = oldTimestamp;
+        if (block.timestamp - oldTimestamp > FEE_TIER_2) {
+            cappedTimestamp = block.timestamp - FEE_TIER_2;
+        }
+
+        return cappedTimestamp
+            + Math.mulDiv(addedAmount, (block.timestamp - cappedTimestamp), oldStaked + addedAmount, Math.Rounding.Ceil);
     }
 
     function _updateRollingLock(uint256 _oldUnlockTime, uint256 _lockDuration)
@@ -154,18 +161,20 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
         uint256 feeOrPenalty;
         bool isEarly = block.timestamp < unlockTimeB[msg.sender];
 
-        if (isEarly) {
+        if (shutdownMode) {
+            feeOrPenalty = 0;
+            isEarly = false;
+        } else if (isEarly) {
             // early exit
             if (amount < minEarlyExitAmountB) revert BelowMinEarlyExitB();
-            _forfeitRewards(Pool.B, msg.sender);
-            feeOrPenalty = amount * penaltyFeeBP / BASIS_POINTS;
+            feeOrPenalty = Math.mulDiv(amount, penaltyFeeBP, BASIS_POINTS, Math.Rounding.Ceil);
             poolInfo.availableRewards += feeOrPenalty;
         } else {
             uint256 stakeTs = stakeTimestampB[msg.sender];
             if (stakeTs == 0 || stakeTs > block.timestamp) {
                 revert InvalidStakeTimestamp();
             }
-            feeOrPenalty = amount * _feeBP(stakeTs) / BASIS_POINTS;
+            feeOrPenalty = Math.mulDiv(amount, _feeBP(stakeTs), BASIS_POINTS);
             if (feeOrPenalty > 0) unclaimedFeesB += feeOrPenalty;
         }
 

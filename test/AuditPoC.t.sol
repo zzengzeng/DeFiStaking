@@ -90,9 +90,9 @@ contract AuditPoCTest is BaseTest {
         assertEq(tokenB.balanceOf(bob), 0, "bob got no rewards");
     }
 
-    /// 3) After shutdown, emergencyWithdraw is disabled and withdrawB still charges the early-exit penalty
-    ///    (and forfeits rewards) while the user's rolling lock is active.
-    function testPoC_ShutdownStillChargesEarlyPenalty() public {
+    /// 3) Shutdown exempts early-exit penalty (monotonicity principle per §7.4).
+    ///    Emergency exempts penalty, so Shutdown must not be stricter.
+    function testPoC_ShutdownExemptsEarlyPenalty() public {
         _stakeB(bob, 100e18);
         _forceShutdown();
 
@@ -102,11 +102,13 @@ contract AuditPoCTest is BaseTest {
         core.withdrawB(100e18);
         vm.stopPrank();
 
-        assertEq(tokenB.balanceOf(bob), 90e18, "10% penalty charged during shutdown");
+        // Shutdown 下提前退出不收罚金（单调性原则）
+        assertEq(tokenB.balanceOf(bob), 100e18, "no penalty during shutdown");
     }
 
-    /// 5) A tiny early partial withdraw (1 token of 100) forfeits ALL accrued Pool B rewards of the whole position.
-    function testPoC_PartialEarlyExitForfeitsAllRewards() public {
+    /// 5) Early partial withdraw preserves accrued rewards (design change v1.1.17).
+    ///    Users can claimB first then withdrawB to avoid forfeiture, so mandatory forfeiture was removed.
+    function testPoC_PartialEarlyExitPreservesRewards() public {
         _stakeB(bob, 100e18);
         _fundAndSchedule(Pool.B, 700e18, 7 days);
         vm.warp(block.timestamp + 6 days); // still inside 7-day rolling lock
@@ -116,7 +118,7 @@ contract AuditPoCTest is BaseTest {
 
         (uint256 staked, uint256 rewards,) = core.userInfoB(bob);
         assertEq(staked, 99e18);
-        assertEq(rewards, 0, "~600 TKB rewards wiped by a 1-token early exit");
+        assertGt(rewards, 0, "rewards preserved after early partial exit");
     }
 
     /// 6) Normal-exit fee rounds down to zero when withdrawing in small chunks.
@@ -128,16 +130,18 @@ contract AuditPoCTest is BaseTest {
         assertEq(core.unclaimedFeesB(), 0, "no fee charged");
     }
 
-    /// 8) WADP lets an aged position shelter fresh capital from the holding-period fee:
-    ///    100 TKB aged 400d + 100 TKB fresh -> WADP age 200d -> exit after 8 days pays 0 fee on all 200.
-    function testPoC_WadpAgedPositionSheltersFreshCapital() public {
+    /// 8) WADP caps seniority at FEE_TIER_2 (180 days) per §4.4 v1.1.17.
+    ///    A 400-day-old position adding 100 TKB gets at most 180 days of seniority transferred.
+    ///    Result: new stakeTimestamp ≈ now - 90 days → holding ~98 days → midTermFeeBP applies.
+    function testPoC_WadpCapsSeniorityAtFeeTier2() public {
         _stakeB(bob, 100e18);
         vm.warp(block.timestamp + 400 days);
         _stakeB(bob, 100e18);
         vm.warp(block.timestamp + 8 days);
         vm.prank(bob);
         core.withdrawB(200e18);
-        assertEq(core.unclaimedFeesB(), 0, "fresh 100 TKB held 8 days paid no fee");
+        // 98 days holding → midTermFeeBP (50bp) → fee = 200e18 * 50/10000 = 1e18
+        assertEq(core.unclaimedFeesB(), 1e18, "fee charged after seniority cap");
     }
 
     /// 4) compoundB bypasses Pool B maxTVLCap.
