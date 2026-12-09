@@ -5,9 +5,10 @@ import {BaseTest} from "./BaseTest.sol";
 import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
 
-/// @notice Audit PoCs (temporary, not part of the suite). Each test PASSES when the reported issue is reproducible.
-/// Numbering matches §10.4 decision table: #1 module storage, #2 pause, #3 emergency, #4 shutdown,
-/// #5 early exit rewards, #6 fee rounding, #7 WADP, #8 compound cap.
+/// @notice 混合测试文件：部分为回归测试（通过=已修复），部分为未修复 PoC（通过=问题仍存在）。
+/// @dev 已修复：#4 Shutdown 免罚金、#5 Early Exit 奖励保留、#6 手续费向上取整、#7 WADP 资历封顶。
+/// @dev 未修复：#2 暂停退出权、#3 Emergency 没收奖励、#8 compoundB 绕过 TVL cap。
+/// 待全部修复后，本文件可删除，测试移至正式测试文件。
 contract AuditPoCTest is BaseTest {
     // PoC #1 (module state var overwrote Core `_owner`) fixed via DualPoolBase; regression in ModuleStorage.t.sol.
 

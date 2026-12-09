@@ -192,10 +192,10 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
             stakeTimestampB[msg.sender] = 0;
         }
 
-        if(net > 0) {
+        // 零额跳过转账：极小额提现时 fee == amount 导致 net == 0，无需调用 _transferGross
+        if (net > 0) {
             _transferGross(rewardTokenB, msg.sender, net);
         }
-        
 
         _requirePrincipalCoverageB(poolInfo.totalStaked);
 

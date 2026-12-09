@@ -563,10 +563,16 @@ contract WithdrawTest is BaseTest {
 
         vm.warp(block.timestamp + 3 days);
 
+        PoolInfo memory p = core.getPool(Pool.B);
+        uint256 expectedRewards = p.rewardRate * 3 days; // = 2592e18
+
         // First tiny withdrawal triggers settle, crediting rewards
         vm.prank(bob);
         core.withdrawB(1e18);
-        (, uint256 rewardsBefore,) = core.userInfoB(bob);
+        (, uint256 rewardsAfterFirst,) = core.userInfoB(bob);
+
+        // 断言第一次提现后奖励等于预期值（如果没收逻辑还在，这里会是 0）
+        assertEq(rewardsAfterFirst, expectedRewards, "rewards credited after first withdrawal");
 
         uint256 beforeUnlockTimeB = core.unlockTimeB(bob);
         uint256 beforeStakeTimestampB = core.stakeTimestampB(bob);
@@ -578,8 +584,8 @@ contract WithdrawTest is BaseTest {
         uint256 afterUnlockTimeB = core.unlockTimeB(bob);
         uint256 afterStakeTimestampB = core.stakeTimestampB(bob);
 
-        (, uint256 rewardsAfter,) = core.userInfoB(bob);
-        assertEq(rewardsAfter, rewardsBefore, "rewards unchanged by second withdrawal");
+        (, uint256 rewardsAfterSecond,) = core.userInfoB(bob);
+        assertEq(rewardsAfterSecond, rewardsAfterFirst, "rewards unchanged by second withdrawal");
         assertEq(beforeUnlockTimeB, afterUnlockTimeB);
         assertEq(beforeStakeTimestampB, afterStakeTimestampB);
     }
@@ -640,8 +646,8 @@ contract WithdrawTest is BaseTest {
 
         // 罚金进入 availableRewardsB
         assertEq(pAfter.availableRewards - pBefore.availableRewards, 10e18, "penalty added to availableRewards");
-        assertEq(tokenB.balanceOf(bob), 90e18 + 2592e18, "bob got net principal + claimed rewards"); // 90 net + claimed 2592
-        assertEq(balanceBefore - balanceAfter, 90e18 + 2592e18, "contract lost net + claimed");
+        // 合约余额减少 = 90e18 (net withdrawal)
+        assertEq(balanceBefore - balanceAfter, 90e18, "contract lost net principal");
     }
 
     function testWithdrawBEarlyEmitsWithdrawn() public {
@@ -1003,5 +1009,40 @@ contract WithdrawTest is BaseTest {
         assertEq(stakedA, 0);
         assertEq(rewardsA, 0);
         assertEq(core.getPool(Pool.A).totalStaked, 0);
+    }
+
+    // ============ net == 0 分支测试 ============
+
+    /// @notice 正常退出 1 wei：手续费向上取整为 1 wei，净额为 0，转账被跳过
+    function testWithdrawBMatureOneWeiNetZero() public {
+        _stakeB(bob, 1e18);
+        vm.warp(block.timestamp + 8 days); // unlocked, holding < 90d => 100bp fee
+
+        uint256 bobBefore = tokenB.balanceOf(bob);
+        uint256 contractBefore = tokenB.balanceOf(address(core));
+
+        vm.prank(bob);
+        core.withdrawB(1); // 1 wei * 100bp / 10000 = ceil(0.01) = 1 wei fee, net = 0
+
+        assertEq(core.unclaimedFeesB(), 1, "fee = 1 wei");
+        assertEq(tokenB.balanceOf(bob), bobBefore, "bob balance unchanged (net=0)");
+        assertEq(tokenB.balanceOf(address(core)), contractBefore, "contract balance unchanged");
+        (uint256 staked,,) = core.userInfoB(bob);
+        assertEq(staked, 1e18 - 1, "principal reduced by 1 wei");
+    }
+
+    /// @notice 仓位只剩 1 wei 时全额提现：手续费 1 wei，本金归零，锁定清空
+    function testWithdrawBMatureLastWeiClearsLock() public {
+        _stakeB(bob, 1); // stake 1 wei
+        vm.warp(block.timestamp + 8 days);
+
+        vm.prank(bob);
+        core.withdrawB(1);
+
+        (uint256 staked,,) = core.userInfoB(bob);
+        assertEq(staked, 0, "principal cleared");
+        assertEq(core.unlockTimeB(bob), 0, "lock cleared");
+        assertEq(core.stakeTimestampB(bob), 0, "WADP cleared");
+        assertEq(core.unclaimedFeesB(), 1, "fee = 1 wei");
     }
 }

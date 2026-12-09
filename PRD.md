@@ -789,7 +789,9 @@ $$
 | **入账**（`stakeA` / `stakeB` / `fundRewards*` / 兼容`notifyRewardAmount*(amount,0)` / `resolveBadDebt`） | 分别测量付款人与合约余额；付款人实际扣款必须等于请求`amount`，合约实收`received`不得超过`amount`；若隐含税率超过 `maxTransferFeeBP` 则回滚 | `user.staked`、`availableRewards`、坏账清偿等按 **实收 net** 记账 |
 | **出账**（`claimA` / `claimB` / `withdrawA` / `withdrawB` / `forceClaimAll` / `emergencyWithdraw*` / `claimFees` / `recoverToken` / `forceShutdownFinalize`） | 按账面 **gross** 调用 `DualPoolRewardEngine._transferGross`；**不 gross-up**；转出后要求金库实际扣款恰为gross，并校验收款方 implied fee ≤ `maxTransferFeeBP` | `user.rewards`、提现 `netAmount`、治理 sweep 等为合约转出额；钱包实收可能更低 |
 
-**转账校验（必须）**：入账要求`payerBefore - payerAfter == amount`、`0 < received <= amount`；非零gross出账要求`vaultBefore - vaultAfter == gross`、`0 < netReceived <= gross`。sender额外扣税、rebase/reflection等不符合该模型的资产拒绝。损耗上限比较使用完整精度`Math.mulDiv(..., Math.Rounding.Ceil)`，例如`received >= ceil(amount × (BASIS_POINTS-maxTransferFeeBP)/BASIS_POINTS)`，不得先用可能溢出的普通乘法比较。保留原`0 <= maxTransferFeeBP <= 10000`配置范围；0必须严格无损，10000仍受本金/实收非零及上述sender扣款规则约束，不等于取消安全校验。零gross不调用Token，收款方不得为Core。
+**转账校验（必须）**：入账要求`payerBefore - payerAfter == amount`、`0 < received <= amount`；非零gross出账要求`vaultBefore - vaultAfter == gross`、`0 < netReceived <= gross`。sender额外扣税、rebase/reflection等不符合该模型的资产拒绝。损耗上限比较使用完整精度`Math.mulDiv(..., Math.Rounding.Ceil)`，例如`received >= ceil(amount × (BASIS_POINTS-maxTransferFeeBP)/BASIS_POINTS)`，不得先用可能溢出的普通乘法比较。保留原`0 <= maxTransferFeeBP <= 10000`配置范围；0必须严格无损，10000仍受本金/实收非零及上述sender扣款规则约束，不等于取消安全校验。
+
+**零 gross 跳过规则（强制）**：`_transferGross` 要求 `gross > 0`，调用方负责在 `gross == 0` 时跳过转账调用。Pool B 手续费/罚金采用向上取整（`Math.Rounding.Ceil`），极小额提现可能产生 `fee == amount` 即 `net == 0` 的情形，此时跳过转账避免无意义的零额转账开销。收款方不得为 Core。
 
 **预览公式**：合约不提供链上预览函数；前端/链下按 `walletMin = ceil(gross × (BASIS_POINTS − maxTransferFeeBP) / BASIS_POINTS)` 计算钱包最低实收，与 `_transferGross` 的出账校验使用同一公式。
 
