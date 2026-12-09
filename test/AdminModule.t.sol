@@ -178,11 +178,8 @@ contract AdminModuleTest is BaseTest {
         core.setFees(2000, 200, 501);
     }
 
-    function testSetFeesRevertsCrossConstraint() public {
-        vm.prank(alice);
-        vm.expectRevert(DualPoolStorageLayout.InvalidPenaltyFee.selector);
-        core.setFees(500, 200, 200);
-    }
+    // 注：v1.1.18 移除了 minEarlyExitAmountB 与 penaltyFeeBP 的联动校验
+    // 罚金采用向上取整，任意正数金额均产生 ≥1 wei 罚金
 
     function testSetMinEarlyExitAmountBSucceeds() public {
         vm.prank(alice);
@@ -194,12 +191,6 @@ contract AdminModuleTest is BaseTest {
         vm.prank(alice);
         core.setMinEarlyExitAmountB(10);
         assertEq(core.minEarlyExitAmountB(), 10);
-    }
-
-    function testSetMinEarlyExitAmountBRevertsBelowMin() public {
-        vm.prank(alice);
-        vm.expectRevert(DualPoolStorageLayout.InvalidMinEarlyExitAmount.selector);
-        core.setMinEarlyExitAmountB(9);
     }
 
     function testSetMinEarlyExitAmountBAfterPenaltyZeroed() public {

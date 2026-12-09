@@ -458,8 +458,8 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
         if (rA + rB == 0) revert NothingToCompound();
 
         if (poolB.totalStaked > MAX_REWARD_SHARES_B) revert RewardShareLimit();
-
         if (rA + rB > MAX_REWARD_SHARES_B - poolB.totalStaked) revert RewardShareLimit();
+        if (poolB.maxTVLCap != 0 && rA + rB + poolB.totalStaked > poolB.maxTVLCap) revert CapExceeded();
 
         if (poolA.totalPending < rA || poolB.totalPending < rB) {
             revert InsufficientPending();

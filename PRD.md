@@ -482,23 +482,14 @@ uint256 public minClaimAmount;        // 合约初始值为 0（无门槛）；A
 | `claimCooldown` | uint256 | Claim/Compound 冷却 | 24h（即 `CLAIM_COOLDOWN`，不可调） |
 | `maxTransferFeeBP` | uint256 | 出入账FOT损耗容忍阈值 | 默认1000；范围0～BASIS_POINTS，0要求无损，不是跳过检查；不支持sender额外扣税 |
 | `feeRecipient` | address | Pool B 提现手续费接收地址（`unclaimedFeesB` → `claimFees`） | 显式配置国库，非零且非Core；后续Admin变更≥48h Timelock，不得默认遗留部署钱包 |
-| `minEarlyExitAmountB` | uint256 | **仅 Pool B**：最小提前退出量 | 须满足计算罚金 $\ge 1 \text{ wei}$ |
+| `minEarlyExitAmountB` | uint256 | **仅 Pool B**：最小提前退出量 | 用于业务风控；罚金采用向上取整，任意正数金额均产生 ≥1 wei 罚金 |
 
 > **Pool B 罚金与没收奖励路由（目标规则）**
 > * 提前退出没收的 `userB.rewards` 中可安全回流的已出资部分，与early-exit本金罚金 → `poolB.availableRewards`；按§2.2区分badDebt与实物缺口，不自动重排。
 > * 锁定期后的 tiered 提现手续费 → `unclaimedFeesB`，由治理 `claimFees` 扫至 `feeRecipient`。
 > * Emergency放弃的A/B池奖励中可安全回流的部分 → `poolB.availableRewards`（见§7.3）；终态不恢复新增排放。
 
-> **minEarlyExitAmountB 最小值除零约束（安全基线，仅 Pool B）**
-> 为防止提现 1 wei 时导致罚金因整除被截断为 0，系统设置函数必须强制校验：
-> ```solidity
-> // 如果罚金率大于 0，最小退出额产生的罚金必须大于等于 1 wei
-> if (penaltyFeeBP > 0) {
->     require(newMinEarlyExitAmountB * penaltyFeeBP / BASIS_POINTS >= 1, "PENALTY_TOO_SMALL");
-> }
-> 
-> ```
-> 
+> **罚金向上取整**：自 v1.1.18 起，罚金与手续费均采用 `Math.Rounding.Ceil` 计算。任意正数提现金额均产生 ≥1 wei 手续费/罚金，不再需要 `minEarlyExitAmountB` 与 `penaltyFeeBP` 的联动校验。极小额提现（如 1 wei）可能导致 `fee == amount`，用户实收为 0，前端应提示。 
 > 
 
 ---
@@ -937,6 +928,8 @@ require(maxTVLCapX == 0 || totalStakedX + received <= maxTVLCapX, "CAP_EXCEEDED"
 ```
 
 ### 5.3 WithdrawA / WithdrawB（提款）
+
+> **极小额提现提示**：Pool B 手续费与罚金采用向上取整（`Math.Rounding.Ceil`）。当提现金额极小（如 1 wei）时，手续费可能等于本金，导致**用户实收为 0**。前端应在预览中提醒用户：金额过小时可能无法收到代币。
 
 #### 5.3.1 WithdrawA 状态检查
 

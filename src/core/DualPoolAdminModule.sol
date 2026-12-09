@@ -94,7 +94,6 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         if (penaltyBP > MAX_EARLY_EXIT_PENALTY_BP) revert InvalidPenaltyFee();
         if (withdrawBP > MAX_WITHDRAW_BP) revert InvalidWithdrawFee();
         if (midTermBP > MAX_MIDTERM_BP) revert InvalidMidTermFee();
-        if (minEarlyExitAmountB < _minExitForPenalty(penaltyBP)) revert InvalidPenaltyFee();
         penaltyFeeBP = penaltyBP;
         withdrawFeeBP = withdrawBP;
         midTermFeeBP = midTermBP;
@@ -102,17 +101,9 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
     }
 
     function setMinEarlyExitAmountB(uint256 newMinEarlyExitAmountB) external override onlyDelegateCall {
-        if (penaltyFeeBP > 0 && newMinEarlyExitAmountB < _minExitForPenalty(penaltyFeeBP)) {
-            revert InvalidMinEarlyExitAmount();
-        }
         uint256 old = minEarlyExitAmountB;
         minEarlyExitAmountB = newMinEarlyExitAmountB;
         emit MinEarlyExitAmountBUpdated(old, newMinEarlyExitAmountB, block.timestamp);
-    }
-
-    function _minExitForPenalty(uint256 penaltyBP) internal pure returns (uint256) {
-        if (penaltyBP == 0) return 0;
-        return (BASIS_POINTS + penaltyBP - 1) / penaltyBP;
     }
 
     function scheduleRewards(Pool pool, uint256 duration) external override onlyDelegateCall {
