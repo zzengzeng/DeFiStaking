@@ -174,7 +174,7 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
             if (stakeTs == 0 || stakeTs > block.timestamp) {
                 revert InvalidStakeTimestamp();
             }
-            feeOrPenalty = Math.mulDiv(amount, _feeBP(stakeTs), BASIS_POINTS);
+            feeOrPenalty = Math.mulDiv(amount, _feeBP(stakeTs), BASIS_POINTS, Math.Rounding.Ceil);
             if (feeOrPenalty > 0) unclaimedFeesB += feeOrPenalty;
         }
 
@@ -191,7 +191,11 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
             unlockTimeB[msg.sender] = 0;
             stakeTimestampB[msg.sender] = 0;
         }
-        _transferGross(rewardTokenB, msg.sender, net);
+
+        if(net > 0) {
+            _transferGross(rewardTokenB, msg.sender, net);
+        }
+        
 
         _requirePrincipalCoverageB(poolInfo.totalStaked);
 

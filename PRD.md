@@ -1,12 +1,13 @@
 # ERC20 (Staking) 协议需求规格说明书 v1.1.18
 
-> **v1.1.17 修订说明（2026-12-09）**
+> **v1.1.18 修订说明（2026-12-09）**
 >
-> - **§5.3.2**：Early Exit 取消奖励没收，改为"仅收罚金、奖励保留"。理由：`claimB` 在锁定期内可用，用户可先领奖再退本，没收形同虚设；强制没收反而增加代码复杂度和 gas 成本。伪代码移除 `_forfeitRewards` 调用。
-> - **§5.3.2**：零罚金语义同步更新——`penaltyFeeBP == 0` 时允许零成本提前退出（仅限本金）。
-> - **§6.1**：手续费流向表更新，`WithdrawB (Early Exit)` 不再没收奖励。
-> - **§4.4**：WADP 新增"旧起点封顶"——超过 `FEE_TIER_2`（180 天）的资历不能转移给新资金，防止老仓位无限庇护新资金免手续费。说明这是"部分庇护"的已知取舍，精确方案因存储无上限而不采用。
-> - **§10.4**：审计 PoC #3（Shutdown 免罚金）、#5（Early Exit 奖励保留）、#8（WADP 资历封顶）均已关闭并转为回归测试。
+> - **§1.2**：单调性原则改为仅约束终局链 Normal → Emergency → Shutdown，Paused 作为临时状态不纳入。
+> - **§4.4**：WADP 新增"旧起点封顶"——超过 `FEE_TIER_2`（180 天）的资历不能转移给新资金，防止老仓位无限庇护新资金免手续费。修正示例计算：200 天封顶为 180 天，与新资金平均后新起点约 90 天。
+> - **§5.3.2 / §5.3.3**：罚金与手续费公式改为 `Math.mulDiv(..., Math.Rounding.Ceil)` 向上取整，防止小额提现零手续费漏洞（PoC #6）。
+> - **§5.3.2**：Early Exit 取消奖励没收，改为"仅收罚金、奖励保留"。理由：`claimB` 在锁定期内可用，用户可先领奖再退本，没收形同虚设。
+> - **§7.4**：Shutdown 下 Pool B 免罚金、免手续费、免没收奖励（单调性原则）。
+> - **§10.4**：审计 PoC #4（Shutdown 免罚金）、#5（Early Exit 奖励保留）、#6（手续费 Ceil）、#7（WADP 资历封顶）已关闭并转为回归测试。编号统一按决策表顺序。
 >
 > **v1.1.16 修订说明（2026-12-08）**
 >
@@ -167,7 +168,7 @@
 | **空池重锚与预算守恒** | 空池不释放奖励；开启/取消/重排及过期重锚仅走48h治理，使用统一有效计息时间 `effectiveTime`，满足 **`rate ≤ MAX_REWARD_RATE_X`、`rate × duration ≤ availableRewardsX`**。注资、质押、复投、罚金/没收回流及调拨均不隐式重排；余数留在预算（见 **§4.5**、**§6.2**）。 |
 | **用户奖励账本对账** | Core 维护 `bookedUserRewardsA/B`（各池 `userInfo*.rewards` 之和），与 `totalPending` 对账，支撑停机 `forceShutdownFinalize` 与 orphan pending 清扫（见 **§3.2**、**§7.4**）。 |
 | **FOT 税费由用户承担** | 入账与出账均不由池子补贴 FOT 税；`maxTransferFeeBP` 对称封顶；前端须展示「合约转出额 vs 预计到手」（见 **§4.6**）。 |
-| **状态越往后、对用户越宽松（单调性原则）** | 协议状态按 Normal → Paused → Emergency → Shutdown 演进，每后一状态对用户的退出条件必须**不严于**前一状态。Emergency 已免除本金罚金，Shutdown 作为更终局状态，不得比 Emergency 更严格。具体体现：Shutdown 下 Pool B 视为全部解锁——不收提前退出罚金、不收到期手续费、不没收奖励。未来新增状态须按此原则校验。 |
+| **终局状态越往后、对用户越宽松（单调性原则）** | 协议终局状态按 Normal → Emergency → Shutdown 演进，每后一状态对用户的退出条件必须**不严于**前一状态。Emergency 已免除本金罚金，Shutdown 作为最末状态，不得比 Emergency 更严格。具体体现：Shutdown 下 Pool B 视为全部解锁——不收提前退出罚金、不收到期手续费、不没收奖励。未来新增终局状态须按此原则校验。**Paused 是临时、可撤销的状态**，由 P1"退出权最终可达"和 #2 的 72h 上限约束，不纳入单调性链。 |
 
 ### 1.3 文档范围
 
@@ -700,7 +701,7 @@ function _updateWADP(
 
 > **设计意图**：超过最高费率档（180 天）的持仓资历代表"零手续费特权"。若允许通过追加资金将该资历完全转移给新资金，则老用户可无限庇护新资金免手续费，形成套利漏洞。封顶后，新资金最多获得 180 天的资历权重，仍需再持有一段时间才能进入零费档。
 
-> **已知取舍（部分庇护）**：封顶仅按总量加权，不按资金来源分别记账。一笔持有 200 天的 100 TKB 追加 100 TKB 后，新起点约为 190 天，新资金获得了"部分庇护"（只需再等 10 天而非 180 天进入零费档）。精确方案（按笔记账）因存储无上限而不采用；需要严格区分的用户可以用另一个地址单独开仓。前端应在追加质押前提示资历封顶的影响。
+> **已知取舍（部分庇护）**：封顶仅按总量加权，不按资金来源分别记账。一笔持有 200 天的 100 TKB 追加 100 TKB 后：旧起点封顶为 180 天前，再与新资金平均，**新起点约为 90 天前**（持有 90 天），**还需再等 90 天**（而非 10 天）才能进入零费档。新资金仍获得了"部分庇护"（最多需 90 天而非 180 天），但无法完全继承超长资历。精确方案（按笔记账）因存储无上限而不采用；需要严格区分的用户可以用另一个地址单独开仓。前端应在追加质押前提示资历封顶的影响。
 
 > **数值边界**：`oldStaked + addedAmount` 及最终结果仍使用checked arithmetic并验证参数范围；`mulDiv`避免中间乘积溢出，不代表任意输入均可表示。
 
@@ -1011,7 +1012,7 @@ require(amount >= minEarlyExitAmountB, "BELOW_MIN_EARLY_EXIT_B");
 _updateGlobalB(); _settleUserB(user);
 
 // 步骤 2：罚金计算与路由（留在合约，不对外转账）
-uint256 penalty = amount * penaltyFeeBP / BASIS_POINTS;
+uint256 penalty = Math.mulDiv(amount, penaltyFeeBP, BASIS_POINTS, Math.Rounding.Ceil);
 availableRewardsB += penalty;
 
 // 步骤 2b：罚金回流不重排；新排期只能由§4.5治理入口建立。
@@ -1061,7 +1062,7 @@ uint256 currentFeeBP = holdingDuration < FEE_TIER_1
     ? withdrawFeeBP
     : (holdingDuration < FEE_TIER_2 ? midTermFeeBP : 0);
 
-uint256 fee = amount * currentFeeBP / BASIS_POINTS;
+uint256 fee = Math.mulDiv(amount, currentFeeBP, BASIS_POINTS, Math.Rounding.Ceil);
 uint256 net = amount - fee;
 
 // 步骤 3：手续费路由 — TokenB 进入系统账本
@@ -2008,7 +2009,7 @@ error UnexpectedSenderDebit();
 | F11 全套验收 | 原失败回归恢复，无skip掩盖 | 🔄 **进行中**；测试套件见 `test/` 目录 |
 | F12 结算频率与精度 | §3.1/§4.1/§4.2：奖励专用Q、硬份额上限、绝对误差界 | ✅ **已实现**；`REWARD_PRECISION = 1e45`，`MAX_REWARD_SHARES_A/B = 1e45` |
 | F13 指数容量与尺度 | §4.5：整窗headroom、旧尺度迁移边界 | ✅ **已实现**；`scheduleRewards` / `reanchorRewards` 按整窗校验 `newRate ≤ (type(uint256).max − acc) / REWARD_PRECISION / duration`，否则回滚 `RewardIndexCapacity`；仍需补恰好合法/超 1 单位的边界测试 |
-| 审计 PoC 1–8 | `test/AuditPoC.t.sol`：模块存储冲突、暂停冻结退出、Operator 触发 emergency 没收奖励、Shutdown 免罚金、部分提前退出奖励保留、手续费向下取整为 0、WADP 资历封顶、`compoundB` 绕过 TVL cap | #1 ✅ **已关闭**：`DualPoolBase` 统一存储根 + CI 规则 A/B，回归测试 `test/ModuleStorage.t.sol`。#3 ✅ **已关闭**：Shutdown 免罚金（单调性原则 §7.4），测试已更正。#5 ✅ **已关闭**：Early Exit 不没收奖励（§5.3.2 v1.1.17）。#8 ✅ **已关闭**：WADP 旧起点封顶（§4.4 v1.1.17），超过 180 天的资历不能转移给新资金。#2/#4/#6/#7 ❌ **未关闭**（PoC 通过即代表问题复现）：为设计决策，待 v1.2 决策表定稿后修订规范再改代码。 |
+| 审计 PoC 1–8 | `test/AuditPoC.t.sol`：模块存储冲突、暂停冻结退出、Operator 触发 emergency 没收奖励、Shutdown 免罚金、部分提前退出奖励保留、手续费向上取整、WADP 资历封顶、`compoundB` 绕过 TVL cap | #1 ✅ **已关闭**：`DualPoolBase` 统一存储根 + CI 规则 A/B，回归测试 `test/ModuleStorage.t.sol`。#4 ✅ **已关闭**：Shutdown 免罚金/免手续费/免没收（单调性原则 §7.4）。#5 ✅ **已关闭**：Early Exit 不没收奖励（§5.3.2）。#6 ✅ **已关闭**：手续费与罚金改为 `Math.Rounding.Ceil` 向上取整，小额提现不再零手续费。#7 ✅ **已关闭**：WADP 旧起点封顶（§4.4），超过 180 天的资历不能转移给新资金。#2/#3/#8 ❌ **未关闭**（PoC 通过即代表问题复现）：为设计决策，待 v1.2 决策表定稿后修订规范再改代码。 |
 | 历史状态 | 修订算法不能替代历史对账 | 本项目为全新部署，无历史状态需迁移 |
 
 **当前实现状态：** 核心功能（F01-F10）已实现并通过单元测试；F11 全套验收与 F13 指数容量需补充边界测试；审计 PoC #2–#8 未关闭。实现代码位于 `src/core/` 目录，测试覆盖 `test/` 目录。保留原有双池、模块化、FOT、BadDebt、WADP、锁仓及费用范围。

@@ -6,6 +6,8 @@ import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
 
 /// @notice Audit PoCs (temporary, not part of the suite). Each test PASSES when the reported issue is reproducible.
+/// Numbering matches §10.4 decision table: #1 module storage, #2 pause, #3 emergency, #4 shutdown,
+/// #5 early exit rewards, #6 fee rounding, #7 WADP, #8 compound cap.
 contract AuditPoCTest is BaseTest {
     // PoC #1 (module state var overwrote Core `_owner`) fixed via DualPoolBase; regression in ModuleStorage.t.sol.
 
@@ -25,7 +27,7 @@ contract AuditPoCTest is BaseTest {
         vm.stopPrank();
     }
 
-    /// 1) Operator (0h hot key) pause blocks every principal exit; no emergency path while merely paused.
+    /// #2) Operator (0h hot key) pause blocks every principal exit; no emergency path while merely paused.
     function testPoC_PauseFreezesAllPrincipalExits() public {
         _stakeA(bob, 100e18);
         _stakeB(bob, 100e18);
@@ -54,8 +56,8 @@ contract AuditPoCTest is BaseTest {
         assertTrue(core.paused());
     }
 
-    /// 2) Operator alone enables emergency: rewards cannot be claimed; the only exit forfeits them,
-    ///    and forfeited rewards later get swept to feeRecipient at finalize.
+    /// #3) Operator alone enables emergency: rewards cannot be claimed; the only exit forfeits them,
+    ///     and forfeited rewards later get swept to feeRecipient at finalize.
     function testPoC_EmergencyForfeitsRewardsToTreasury() public {
         _stakeA(bob, 100e18);
         _fundAndSchedule(Pool.A, 1000e18, 10 days);
@@ -90,8 +92,8 @@ contract AuditPoCTest is BaseTest {
         assertEq(tokenB.balanceOf(bob), 0, "bob got no rewards");
     }
 
-    /// 3) Shutdown exempts early-exit penalty (monotonicity principle per §7.4).
-    ///    Emergency exempts penalty, so Shutdown must not be stricter.
+    /// #4) Shutdown exempts early-exit penalty (monotonicity principle per §7.4).
+    ///     Emergency exempts penalty, so Shutdown must not be stricter.
     function testPoC_ShutdownExemptsEarlyPenalty() public {
         _stakeB(bob, 100e18);
         _forceShutdown();
@@ -106,33 +108,37 @@ contract AuditPoCTest is BaseTest {
         assertEq(tokenB.balanceOf(bob), 100e18, "no penalty during shutdown");
     }
 
-    /// 5) Early partial withdraw preserves accrued rewards (design change v1.1.17).
-    ///    Users can claimB first then withdrawB to avoid forfeiture, so mandatory forfeiture was removed.
+    /// #5) Early partial withdraw preserves accrued rewards (design change v1.1.18).
+    ///     Users can claimB first then withdrawB to avoid forfeiture, so mandatory forfeiture was removed.
     function testPoC_PartialEarlyExitPreservesRewards() public {
         _stakeB(bob, 100e18);
         _fundAndSchedule(Pool.B, 700e18, 7 days);
         vm.warp(block.timestamp + 6 days); // still inside 7-day rolling lock
+
+        PoolInfo memory p = core.getPool(Pool.B);
+        uint256 expectedRewards = p.rewardRate * 6 days; // ≈ 600e18
 
         vm.prank(bob);
         core.withdrawB(1e18);
 
         (uint256 staked, uint256 rewards,) = core.userInfoB(bob);
         assertEq(staked, 99e18);
-        assertGt(rewards, 0, "rewards preserved after early partial exit");
+        assertApproxEqAbs(rewards, expectedRewards, 1e6, "exact rewards preserved after early partial exit");
     }
 
-    /// 6) Normal-exit fee rounds down to zero when withdrawing in small chunks.
-    function testPoC_WithdrawFeeRoundsToZero() public {
+    /// #6) Normal-exit fee rounds UP to 1 wei when withdrawing in small chunks (Ceil fix v1.1.18).
+    function testPoC_WithdrawFeeRoundsUpToNonZero() public {
         _stakeB(bob, 1e18);
         vm.warp(block.timestamp + 8 days); // unlocked, holding < 90d => withdrawFeeBP (100bp)
         vm.prank(bob);
         core.withdrawB(99);
-        assertEq(core.unclaimedFeesB(), 0, "no fee charged");
+        // 99 wei * 100bp / 10000 = 0.99 wei → Ceil → 1 wei
+        assertEq(core.unclaimedFeesB(), 1, "fee rounds up to 1 wei");
     }
 
-    /// 8) WADP caps seniority at FEE_TIER_2 (180 days) per §4.4 v1.1.17.
-    ///    A 400-day-old position adding 100 TKB gets at most 180 days of seniority transferred.
-    ///    Result: new stakeTimestamp ≈ now - 90 days → holding ~98 days → midTermFeeBP applies.
+    /// #7) WADP caps seniority at FEE_TIER_2 (180 days) per §4.4 v1.1.18.
+    ///     A 400-day-old position adding 100 TKB gets at most 180 days of seniority transferred.
+    ///     Result: new stakeTimestamp ≈ now - 90 days → holding ~98 days → midTermFeeBP applies.
     function testPoC_WadpCapsSeniorityAtFeeTier2() public {
         _stakeB(bob, 100e18);
         vm.warp(block.timestamp + 400 days);
@@ -144,7 +150,7 @@ contract AuditPoCTest is BaseTest {
         assertEq(core.unclaimedFeesB(), 1e18, "fee charged after seniority cap");
     }
 
-    /// 4) compoundB bypasses Pool B maxTVLCap.
+    /// #8) compoundB bypasses Pool B maxTVLCap.
     function testPoC_CompoundBypassesTVLCap() public {
         _stakeB(bob, 100e18);
         _fundAndSchedule(Pool.B, 1000e18, 10 days);

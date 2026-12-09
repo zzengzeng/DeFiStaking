@@ -540,13 +540,16 @@ contract WithdrawTest is BaseTest {
 
         vm.warp(block.timestamp + 3 days);
 
+        PoolInfo memory pBefore = core.getPool(Pool.B);
+        uint256 expectedRewards = pBefore.rewardRate * 3 days; // rate=1e16, 259200s → 2592e18
+
         vm.prank(bob);
         core.withdrawB(stakeAmount);
 
         PoolInfo memory pAfter = core.getPool(Pool.B);
         (, uint256 rewards,) = core.userInfoB(bob);
 
-        assertGt(rewards, 0);
+        assertEq(rewards, expectedRewards, "exact rewards preserved");
         assertEq(pAfter.totalPending, rewards);
         assertEq(pAfter.bookedUserRewards, rewards);
         assertEq(core.unlockTimeB(bob), 0);
@@ -560,17 +563,23 @@ contract WithdrawTest is BaseTest {
 
         vm.warp(block.timestamp + 3 days);
 
+        // First tiny withdrawal triggers settle, crediting rewards
+        vm.prank(bob);
+        core.withdrawB(1e18);
+        (, uint256 rewardsBefore,) = core.userInfoB(bob);
+
         uint256 beforeUnlockTimeB = core.unlockTimeB(bob);
         uint256 beforeStakeTimestampB = core.stakeTimestampB(bob);
 
+        // Second withdrawal must not change rewards
         vm.prank(bob);
         core.withdrawB(50e18);
 
         uint256 afterUnlockTimeB = core.unlockTimeB(bob);
         uint256 afterStakeTimestampB = core.stakeTimestampB(bob);
 
-        (, uint256 rewards,) = core.userInfoB(bob);
-        assertGt(rewards, 0);
+        (, uint256 rewardsAfter,) = core.userInfoB(bob);
+        assertEq(rewardsAfter, rewardsBefore, "rewards unchanged by second withdrawal");
         assertEq(beforeUnlockTimeB, afterUnlockTimeB);
         assertEq(beforeStakeTimestampB, afterStakeTimestampB);
     }
@@ -597,13 +606,16 @@ contract WithdrawTest is BaseTest {
 
         vm.warp(block.timestamp + 3 days);
 
+        PoolInfo memory pBefore = core.getPool(Pool.B);
+        uint256 expectedRewards = pBefore.rewardRate * 3 days;
+
         vm.prank(alice);
         core.setFees(0, 100, 50);
 
         vm.prank(bob);
         core.withdrawB(stakeAmount);
         (, uint256 rewards,) = core.userInfoB(bob);
-        assertGt(rewards, 0);
+        assertEq(rewards, expectedRewards, "exact rewards preserved with zero penalty");
     }
 
     function testWithdrawBEarlyPenaltyGoesToBudget() public {
@@ -613,18 +625,26 @@ contract WithdrawTest is BaseTest {
 
         vm.warp(block.timestamp + 3 days);
 
+        // Claim rewards first to settle pool accounting (accrual done)
+        vm.prank(bob);
+        core.claimB();
+
+        PoolInfo memory pBefore = core.getPool(Pool.B);
         uint256 balanceBefore = tokenB.balanceOf(address(core));
 
         vm.prank(bob);
         core.withdrawB(stakeAmount);
 
+        PoolInfo memory pAfter = core.getPool(Pool.B);
         uint256 balanceAfter = tokenB.balanceOf(address(core));
 
-        assertEq(tokenB.balanceOf(bob), 90e18);
-        assertEq(balanceBefore - balanceAfter, 90e18);
+        // 罚金进入 availableRewardsB
+        assertEq(pAfter.availableRewards - pBefore.availableRewards, 10e18, "penalty added to availableRewards");
+        assertEq(tokenB.balanceOf(bob), 90e18 + 2592e18, "bob got net principal + claimed rewards"); // 90 net + claimed 2592
+        assertEq(balanceBefore - balanceAfter, 90e18 + 2592e18, "contract lost net + claimed");
     }
 
-    function testWithdrawBEarlyNoRewardForfeitedEvent() public {
+    function testWithdrawBEarlyEmitsWithdrawn() public {
         uint256 stakeAmount = 100e18;
         _fundAndSchedule(Pool.B, 86400e18, 100 days);
         _stakeB(bob, stakeAmount);
