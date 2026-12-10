@@ -6,8 +6,6 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Pool, PoolInfo, UserInfo} from "../StakeTypes.sol";
 
 abstract contract DualPoolStorageLayout {
-    uint256 public immutable UNPAUSE_COOLDOWN;
-
     uint256 public constant MAX_APR_BP = 20000;
     uint256 public constant SECONDS_PER_YEAR = 31536000;
     uint256 public constant BASIS_POINTS = 10000;
@@ -31,6 +29,9 @@ abstract contract DualPoolStorageLayout {
     uint256 public constant FEE_TIER_2 = 180 days;
     uint256 public constant SHUTDOWN_GRACE_PERIOD = 365 days;
     uint256 public constant SHUTDOWN_DEADLOCK_BYPASS = 1095 days;
+    uint256 public constant EMERGENCY_MAX_DURATION = 7 days; // 紧急状态最长持续时间，超时任何人可推进停机
+    uint256 public constant MAX_PAUSE_DURATION = 72 hours; // 暂停最长持续时间，超时后本金可退出
+    uint256 public constant REPAUSE_COOLDOWN = 48 hours; // 解除暂停后再次暂停的冷却期
 
     uint256 public maxTotalSupplyBForRewardRateCap;
     uint256 public maxRewardRateA;
@@ -64,6 +65,10 @@ abstract contract DualPoolStorageLayout {
     bool public shutdownFinalized;
     uint256 public terminalRewardTime;
     uint256 public writtenOffB;
+    // 暂停再触发冷却相关（#2）
+    uint256 public lastUnpauseTime;
+    // 紧急状态超时触发停机（#3）
+    uint256 public emergencyAt;
 
     error ZeroAddress();
     error InvalidLockDuration();

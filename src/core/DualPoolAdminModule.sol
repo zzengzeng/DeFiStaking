@@ -152,6 +152,17 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         emit ShutdownActivated(msg.sender, shutdownAt, block.timestamp);
     }
 
+    /// @notice 紧急状态超时后，任何人可推进停机。终局奖励时间已冻结为 pausedAt。
+    function timeoutShutdown() external override onlyDelegateCall {
+        if (!emergencyMode) revert WrongState();
+        if (shutdownMode) revert AlreadyShutDown();
+        uint256 availableAt = emergencyAt + EMERGENCY_MAX_DURATION;
+        if (block.timestamp < availableAt) revert EmergencyTimeoutNotReached(availableAt);
+        shutdownMode = true;
+        shutdownAt = block.timestamp;
+        emit ShutdownActivated(msg.sender, shutdownAt, block.timestamp);
+    }
+
     function claimFees() external override onlyDelegateCall {
         if (emergencyMode || shutdownMode) revert WrongState();
 

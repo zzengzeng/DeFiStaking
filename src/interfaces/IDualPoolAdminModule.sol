@@ -15,6 +15,7 @@ interface IDualPoolAdminModule {
     function setMinEarlyExitAmountB(uint256 newMinEarlyExitAmountB) external;
     function scheduleRewards(Pool pool, uint256 duration) external;
     function activateShutdown() external;
+    function timeoutShutdown() external;
     function claimFees() external;
     function cancelRewardSchedule(Pool pool) external;
     function rebalanceBudgets(Pool from, Pool to, uint256 amount) external;

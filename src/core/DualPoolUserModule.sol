@@ -126,7 +126,10 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
 
     function withdrawA(uint256 amount) external onlyDelegateCall {
         if (emergencyMode && !shutdownMode) revert EmergencyStatus();
-        if (!shutdownMode && paused()) revert PausedStatus();
+        // 暂停超过 MAX_PAUSE_DURATION 后自动放开本金退出（协议状态不得无限期冻结本金）
+        if (!shutdownMode && paused() && block.timestamp < pausedAt + MAX_PAUSE_DURATION) {
+            revert PausedStatus();
+        }
 
         if (amount == 0 || amount > userInfoA[msg.sender].staked) revert InvalidAmount();
 
@@ -148,7 +151,10 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
 
     function withdrawB(uint256 amount) external onlyDelegateCall {
         if (emergencyMode && !shutdownMode) revert EmergencyStatus();
-        if (!shutdownMode && paused()) revert PausedStatus();
+        bool pauseExpired =
+            !shutdownMode && paused() && block.timestamp >= pausedAt + MAX_PAUSE_DURATION;
+        // 暂停未超时则禁止本金退出；超过 MAX_PAUSE_DURATION 后自动放开
+        if (!shutdownMode && paused() && !pauseExpired) revert PausedStatus();
 
         if (amount == 0 || amount > userInfoB[msg.sender].staked) revert InvalidAmount();
 

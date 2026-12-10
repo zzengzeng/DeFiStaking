@@ -49,6 +49,7 @@ abstract contract DualPoolRewardEngine is DualPoolStorageLayout, Pausable {
 
     error AlreadyShutDown();
     error UnpauseCooldownActive(uint256 unpauseAt);
+    error EmergencyTimeoutNotReached(uint256 availableAt);
     error NoActiveWindow();
 
     error SamePool();

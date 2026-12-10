@@ -22,9 +22,13 @@ contract DualPoolStaking is DualPoolRoles {
     error InvalidTokenDecimals();
     error CapZero();
     error UnpauseCooldownTooShort();
+    error UnpauseCooldownTooLong();
+    error RepauseCooldownActive(uint256 availableAt);
 
     /// @notice UNPAUSE_COOLDOWN 构造参数下限（PRD §3.1）
     uint256 public constant MIN_UNPAUSE_COOLDOWN = 1 hours;
+    /// @notice 解除暂停所需的最短等待时间（immutable，仅 Core 使用；模块不应读取）
+    uint256 public immutable UNPAUSE_COOLDOWN;
     error RateTooSmall();
 
     error ModuleNotSet();
@@ -47,6 +51,7 @@ contract DualPoolStaking is DualPoolRoles {
         if (IERC20Metadata(_tokenB).decimals() != 18) revert InvalidTokenDecimals();
         if (_cap == 0) revert CapZero();
         if (unpause_cooldown < MIN_UNPAUSE_COOLDOWN) revert UnpauseCooldownTooShort();
+        if (unpause_cooldown >= MAX_PAUSE_DURATION) revert UnpauseCooldownTooLong();
 
         poolA.stakingToken = IERC20(_tokenA);
         poolB.stakingToken = IERC20(_tokenB);
@@ -139,6 +144,9 @@ contract DualPoolStaking is DualPoolRoles {
     function pause() external onlyRole(OPERATOR_ROLE) nonReentrant {
         if (emergencyMode || shutdownMode) revert WrongState();
         if (paused()) revert ContractPaused();
+        if (lastUnpauseTime != 0 && block.timestamp < lastUnpauseTime + REPAUSE_COOLDOWN) {
+            revert RepauseCooldownActive(lastUnpauseTime + REPAUSE_COOLDOWN);
+        }
 
         _pause();
 
@@ -162,6 +170,7 @@ contract DualPoolStaking is DualPoolRoles {
 
         pausedAt = 0;
         unpauseAt = 0;
+        lastUnpauseTime = block.timestamp;
         _unpause();
 
         emit UnpausedAt(msg.sender, frozenAt, delta, block.timestamp);
@@ -188,8 +197,15 @@ contract DualPoolStaking is DualPoolRoles {
 
         emergencyMode = true;
         terminalRewardTime = pausedAt;
+        emergencyAt = block.timestamp;
 
         emit EmergencyModeActivated(msg.sender, block.timestamp);
+    }
+
+    /// @notice 紧急状态超过 EMERGENCY_MAX_DURATION 后，任何人可将协议推进到停机。
+    ///         终局奖励时间已在进入紧急模式时冻结为 pausedAt，无需调用者传参。
+    function timeoutShutdown() external nonReentrant {
+        _delegateTo(adminModule, abi.encodeCall(IDualPoolAdminModule.timeoutShutdown, ()));
     }
 
     function fundRewards(Pool pool, uint256 amount) external onlyRole(OPERATOR_ROLE) nonReentrant {
