@@ -57,7 +57,6 @@ abstract contract DualPoolRewardEngine is DualPoolStorageLayout, Pausable {
     error InsufficientFreeBudget();
 
     error InvalidRecovery();
-    error TokenRecoveryRestricted();
     error NoExcessTokenA();
     error CannotRecoverStakedTokenA();
     error NoExcessTokenB();

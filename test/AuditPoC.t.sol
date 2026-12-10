@@ -4,12 +4,13 @@ pragma solidity ^0.8.20;
 import {BaseTest} from "./BaseTest.sol";
 import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
+import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
 import {EngineHarness} from "./EngineHarness.sol";
 
 /// @notice 混合测试文件：部分为回归测试（通过=已修复），部分为未修复 PoC（通过=问题仍存在）。
-/// @dev 已修复：#4 Shutdown 免罚金、#5 Early Exit 奖励保留、#6 手续费向上取整、#7 WADP 资历封顶、#8 Compound 尊重 TVL cap。
-/// @dev 未修复：#2 暂停退出权、#3 Emergency 没收奖励。
-/// 待全部修复后，本文件可删除，测试移至正式测试文件。
+/// @dev 已修复：#2 暂停超时退出、#3 Emergency 不没收奖励、#4 Shutdown 免罚金、#5 Early Exit 奖励保留、
+///           #6 手续费向上取整、#7 WADP 资历封顶、#8 Compound 尊重 TVL cap。
+/// @dev 待全部修复后，本文件可删除，测试移至正式测试文件。
 contract AuditPoCTest is BaseTest {
     // PoC #1 (module state var overwrote Core `_owner`) fixed via DualPoolBase; regression in ModuleStorage.t.sol.
 
@@ -29,38 +30,60 @@ contract AuditPoCTest is BaseTest {
         vm.stopPrank();
     }
 
-    /// #2) Operator (0h hot key) pause blocks every principal exit; no emergency path while merely paused.
-    function testPoC_PauseFreezesAllPrincipalExits() public {
+    /// #2) Pause no longer freezes principal indefinitely.
+    ///     - Before 72h: withdraw reverts.
+    ///     - At 72h: withdraw succeeds.
+    ///     - After unpause, repause is blocked for REPAUSE_COOLDOWN (48h).
+    function testRegress_PauseTimeoutAndRepauseCooldown() public {
         _stakeA(bob, 100e18);
         _stakeB(bob, 100e18);
 
         vm.prank(ops);
         core.pause();
 
-        vm.warp(block.timestamp + 72 hours); // longer than super-timelock delay
-
+        // 72h - 1 sec: still blocked
+        vm.warp(block.timestamp + 72 hours - 1);
         vm.startPrank(bob);
         vm.expectRevert(DualPoolRewardEngine.PausedStatus.selector);
         core.withdrawA(1e18);
         vm.expectRevert(DualPoolRewardEngine.PausedStatus.selector);
         core.withdrawB(1e18);
-        vm.expectRevert(DualPoolRewardEngine.WrongState.selector);
-        core.emergencyWithdrawA();
-        vm.expectRevert(DualPoolRewardEngine.WrongState.selector);
-        core.emergencyWithdrawB();
         vm.stopPrank();
 
-        // After admin unpauses, operator can immediately re-pause (no limit / cooldown on pause).
+        // Exactly 72h: allowed
+        vm.warp(block.timestamp + 1);
+        vm.prank(bob);
+        core.withdrawA(1e18);
+        vm.prank(bob);
+        core.withdrawB(1e18);
+        assertEq(tokenA.balanceOf(bob), 1e18);
+        assertEq(tokenB.balanceOf(bob), 1e18);
+
+        // Unpause and check repause cooldown
+        vm.warp(block.timestamp + 1 days); // ensure unpause cooldown passed
         vm.prank(alice);
         core.unpause();
+        assertFalse(core.paused());
+
+        // Immediate repause blocked by REPAUSE_COOLDOWN (48h)
+        vm.prank(ops);
+        vm.expectRevert(
+            abi.encodeWithSelector(DualPoolStaking.RepauseCooldownActive.selector, block.timestamp + 48 hours)
+        );
+        core.pause();
+
+        // After 48h, repause allowed
+        vm.warp(block.timestamp + 48 hours);
         vm.prank(ops);
         core.pause();
         assertTrue(core.paused());
     }
 
-    /// #3) Operator alone enables emergency: rewards cannot be claimed; the only exit forfeits them,
-    ///     and forfeited rewards later get swept to feeRecipient at finalize.
-    function testPoC_EmergencyForfeitsRewardsToTreasury() public {
+    /// #3) Emergency mode no longer forfeits rewards.
+    ///     - emergencyWithdraw preserves rewards (user can claim after timeoutShutdown → shutdown).
+    ///     - timeoutShutdown lets anyone push to shutdown after 7 days.
+    ///     - After shutdown, user can claim rewards.
+    function testRegress_EmergencyPreservesRewards() public {
         _stakeA(bob, 100e18);
         _fundAndSchedule(Pool.A, 1000e18, 10 days);
         vm.warp(block.timestamp + 5 days);
@@ -68,30 +91,85 @@ contract AuditPoCTest is BaseTest {
         vm.prank(ops);
         core.enableEmergencyMode();
 
+        // Claim still blocked during emergency
         vm.startPrank(bob);
         vm.expectRevert(DualPoolRewardEngine.EmergencyStatus.selector);
         core.claimA();
-        vm.expectRevert(DualPoolRewardEngine.EmergencyStatus.selector);
-        core.forceClaimAll();
-        core.emergencyWithdrawA();
         vm.stopPrank();
 
-        (, uint256 rewards,) = core.userInfoA(bob);
-        assertEq(rewards, 0, "bob rewards forfeited");
-        uint256 forfeitedToB = core.getPool(Pool.B).availableRewards;
-        assertApproxEqAbs(forfeitedToB, 500e18, 1e6, "~500 TKB forfeited into Pool B budget");
+        // Emergency withdraw now preserves rewards
+        vm.prank(bob);
+        core.emergencyWithdrawA();
 
+        (, uint256 rewardsAfter,) = core.userInfoA(bob);
+        assertApproxEqAbs(rewardsAfter, 500e18, 1e6, "bob rewards preserved, not forfeited");
+
+        // timeoutShutdown after 7 days
+        vm.warp(block.timestamp + 7 days);
+        core.timeoutShutdown();
+        assertTrue(core.shutdownMode());
+
+        // Now bob can claim rewards in shutdown
+        vm.prank(bob);
+        core.claimA();
+        assertApproxEqAbs(tokenB.balanceOf(bob), 500e18, 1e6, "bob claimed rewards after shutdown");
+
+        // Treasury only gets unspent budget (remaining ~500)
         vm.startPrank(alice);
         core.setFeeRecipient(treasury);
-        core.activateShutdown();
-        vm.stopPrank();
         vm.warp(block.timestamp + 365 days);
-        vm.prank(alice);
         core.forceShutdownFinalize();
+        vm.stopPrank();
 
-        // treasury receives bob's forfeited rewards + the unspent half of the budget
-        assertApproxEqAbs(tokenB.balanceOf(treasury), 1000e18, 1e6, "treasury swept everything");
-        assertEq(tokenB.balanceOf(bob), 0, "bob got no rewards");
+        assertApproxEqAbs(tokenB.balanceOf(treasury), 500e18, 1e6, "treasury only gets unspent budget");
+    }
+
+    /// #3) timeoutShutdown edge cases
+    function testRegress_TimeoutShutdownEdgeCases() public {
+        // Not in emergency: revert
+        vm.expectRevert(DualPoolRewardEngine.WrongState.selector);
+        core.timeoutShutdown();
+
+        // Enable emergency
+        vm.prank(ops);
+        core.enableEmergencyMode();
+
+        // Before 7 days: revert
+        vm.warp(block.timestamp + 6 days);
+        vm.expectRevert(
+            abi.encodeWithSelector(DualPoolRewardEngine.EmergencyTimeoutNotReached.selector, block.timestamp + 1 days)
+        );
+        core.timeoutShutdown();
+        assertFalse(core.shutdownMode());
+
+        // Exactly 7 days: success
+        vm.warp(block.timestamp + 1 days);
+        core.timeoutShutdown();
+        assertTrue(core.shutdownMode());
+        assertEq(core.shutdownAt(), block.timestamp);
+
+        // Already shutdown: revert
+        vm.expectRevert(DualPoolRewardEngine.AlreadyShutDown.selector);
+        core.timeoutShutdown();
+    }
+
+    /// #2) Pause-expired withdraw should be fee-exempt (like shutdown)
+    function testRegress_PauseExpiredFeeExempt() public {
+        _stakeB(bob, 100e18);
+        // Bob is still in lock period
+        assertLt(block.timestamp, core.unlockTimeB(bob));
+
+        vm.prank(ops);
+        core.pause();
+
+        // After 72h pause timeout, withdraw during lock period should be fee-free
+        vm.warp(block.timestamp + 72 hours);
+        vm.prank(bob);
+        core.withdrawB(100e18);
+
+        // Full principal returned (no penalty despite being in lock period)
+        assertEq(tokenB.balanceOf(bob), 100e18, "pause-expired early exit is fee-exempt");
+        assertEq(core.unclaimedFeesB(), 0, "no fees charged");
     }
 
     /// #4) Shutdown exempts early-exit penalty (monotonicity principle per §7.4).

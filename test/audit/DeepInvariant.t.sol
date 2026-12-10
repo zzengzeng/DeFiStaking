@@ -6,6 +6,7 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {BaseTest} from "../BaseTest.sol";
 import {MockERC20} from "../mocks/MockERC20.sol";
 import {DualPoolStaking} from "../../src/core/DualPoolStaking.sol";
+import {DualPoolStaking} from "../../src/core/DualPoolStaking.sol";
 import {DualPoolRewardEngine as E} from "../../src/core/DualPoolRewardEngine.sol";
 import {DualPoolAdminModule as AM} from "../../src/core/DualPoolAdminModule.sol";
 import {Pool, PoolInfo} from "../../src/StakeTypes.sol";
@@ -61,7 +62,14 @@ contract DeepHandler is Test {
     }
 
     function _exitOpen() internal view returns (bool) {
-        return core.shutdownMode() || (!core.paused() && !core.emergencyMode());
+        // Shutdown: normal withdraw works (fee exempt).
+        if (core.shutdownMode()) return true;
+        // Emergency mode (with or without pause): normal withdraw blocked; must use emergencyWithdraw.
+        if (core.emergencyMode()) return false;
+        // Normal: not paused, not emergency.
+        if (!core.paused()) return true;
+        // Paused-expired (72h passed): withdraw works, fee exempt.
+        return block.timestamp >= core.pausedAt() + core.MAX_PAUSE_DURATION();
     }
 
     function _sel(bytes memory err) internal pure returns (bytes4 s) {
@@ -262,7 +270,14 @@ contract DeepHandler is Test {
 
     function pause(uint256 s) external {
         if (s % 3 != 0 || !_normal()) return;
-        _call("pause", ops, abi.encodeCall(core.pause, ()), _none());
+        // Skip if within REPAUSE_COOLDOWN after last unpause
+        uint256 lastUnpause = core.lastUnpauseTime();
+        if (lastUnpause != 0 && block.timestamp < lastUnpause + core.REPAUSE_COOLDOWN()) {
+            return;
+        }
+        bytes4[] memory ok = new bytes4[](1);
+        ok[0] = DualPoolStaking.RepauseCooldownActive.selector;
+        _call("pause", ops, abi.encodeCall(core.pause, ()), ok);
     }
 
     function unpause() external {
@@ -278,6 +293,18 @@ contract DeepHandler is Test {
         } else if (!core.shutdownMode()) {
             _call("activateShutdown", admin, abi.encodeCall(core.activateShutdown, ()), _none());
         }
+    }
+
+    function timeoutShutdown() external {
+        if (!core.emergencyMode() || core.shutdownMode()) return;
+        if (block.timestamp < core.emergencyAt() + core.EMERGENCY_MAX_DURATION()) {
+            vm.warp(core.emergencyAt() + core.EMERGENCY_MAX_DURATION());
+        }
+        bytes4[] memory ok = new bytes4[](3);
+        ok[0] = E.WrongState.selector;
+        ok[1] = E.AlreadyShutDown.selector;
+        ok[2] = E.EmergencyTimeoutNotReached.selector;
+        _call("timeoutShutdown", address(this), abi.encodeCall(core.timeoutShutdown, ()), ok);
     }
 
     function finalize(uint256 s) external {

@@ -49,6 +49,10 @@ contract UserModuleV2Namespaced is DualPoolBase {
 contract ModuleStorageTest is BaseTest {
     bytes32 internal constant EXAMPLE_SLOT = 0xc7f12c7f89fb5d95aeebcf2fd0d1e2c9f868d45520066c2c4a2f2cb7ff2cfd00;
 
+    /// @dev After DualPoolStorageLayout gained lastUnpauseTime and emergencyAt (PRD v1.2),
+    ///      the first free linear slot is now userModule + 1. Update this if layout changes.
+    uint256 internal constant FIRST_FREE_SLOT = 58;
+
     struct CoreSnapshot {
         address owner;
         address currentAdmin;
@@ -90,8 +94,8 @@ contract ModuleStorageTest is BaseTest {
 
         _assertSame(before, _snap());
         assertEq(core.owner(), deployer);
-        // The stray var lands in the first slot after DualPoolBase (slot 56), outside all Core state.
-        assertEq(address(uint160(uint256(vm.load(address(core), bytes32(uint256(56)))))), bob);
+        // The stray var lands in the first free slot after all Core state.
+        assertEq(address(uint160(uint256(vm.load(address(core), bytes32(FIRST_FREE_SLOT))))), bob);
     }
 
     function testNamespacedModuleStateIsIsolated() public {
@@ -109,7 +113,7 @@ contract ModuleStorageTest is BaseTest {
         assertEq(address(uint160(uint256(vm.load(address(core), EXAMPLE_SLOT)))), ops);
         assertEq(uint256(vm.load(address(core), bytes32(uint256(EXAMPLE_SLOT) + 1))), 2);
         // Nothing written to the linear region just past Core state.
-        assertEq(vm.load(address(core), bytes32(uint256(56))), bytes32(0));
+        assertEq(vm.load(address(core), bytes32(FIRST_FREE_SLOT)), bytes32(0));
     }
 
     function testErc7201SlotFormula() public pure {

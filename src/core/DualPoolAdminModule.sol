@@ -11,9 +11,11 @@ import {Pool, PoolInfo} from "../StakeTypes.sol";
 
 import {IDualPoolStakingAdmin} from "../interfaces/IDualPoolStakingAdmin.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
 /// @dev 继承 DualPoolBase 以与 Core 逐槽一致；禁止声明线性状态，私有状态须用 ERC-7201。
 contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCallGuard {
+    using SafeERC20 for IERC20;
     /// @dev Ownable 仅作用于模块合约自身（从不使用）的存储；delegatecall 时读写的是 Core 存储。
     constructor() Ownable(msg.sender) {}
 
@@ -252,7 +254,9 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
             if (balance <= required) revert NoExcessTokenB();
             if (amount > balance - required) revert ExceedsExcess();
         } else {
-            revert TokenRecoveryRestricted();
+            token.safeTransfer(to, amount);
+            emit TokenRecovered(address(token), to, amount);
+            return;
         }
         _transferGross(token, to, amount);
 

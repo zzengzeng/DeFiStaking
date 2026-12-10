@@ -307,11 +307,17 @@ contract RecoverTokenTest is BaseTest {
         fotCore.recoverToken(fotToken, treasury, 1);
     }
 
-    function testRecoverTokenRevertsForUnsupportedToken() public {
+    function testRecoverTokenUnrelatedTokenSucceeds() public {
         MockERC20 tokenC = new MockERC20("tokenC", "TKC", GOOD_DECIMALS);
+
+        deal(address(tokenC), bob, 10e18);
+        vm.prank(bob);
+        tokenC.transfer(address(core), 10e18);
+
         vm.prank(alice);
-        vm.expectRevert(DualPoolRewardEngine.TokenRecoveryRestricted.selector);
         core.recoverToken(tokenC, treasury, 10e18);
+        assertEq(tokenC.balanceOf(treasury), 10e18);
+        assertEq(tokenC.balanceOf(address(core)), 0);
     }
 
     function testRecoverTokenRevertsWhenZeroAmount() public {

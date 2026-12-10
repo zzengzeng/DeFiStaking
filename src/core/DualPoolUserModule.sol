@@ -151,8 +151,7 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
 
     function withdrawB(uint256 amount) external onlyDelegateCall {
         if (emergencyMode && !shutdownMode) revert EmergencyStatus();
-        bool pauseExpired =
-            !shutdownMode && paused() && block.timestamp >= pausedAt + MAX_PAUSE_DURATION;
+        bool pauseExpired = !shutdownMode && paused() && block.timestamp >= pausedAt + MAX_PAUSE_DURATION;
         // 暂停未超时则禁止本金退出；超过 MAX_PAUSE_DURATION 后自动放开
         if (!shutdownMode && paused() && !pauseExpired) revert PausedStatus();
 
@@ -166,8 +165,10 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
 
         uint256 feeOrPenalty;
         bool isEarly = block.timestamp < unlockTimeB[msg.sender];
+        // 暂停超时或停机状态下免除罚金和手续费（单调性原则）
+        bool feeExempt = shutdownMode || pauseExpired;
 
-        if (shutdownMode) {
+        if (feeExempt) {
             feeOrPenalty = 0;
             isEarly = false;
         } else if (isEarly) {
@@ -220,36 +221,6 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
         if (holding < FEE_TIER_1) return withdrawFeeBP;
         if (holding < FEE_TIER_2) return midTermFeeBP;
         return 0;
-    }
-
-    function _forfeitRewards(Pool pool, address user) internal {
-        UserInfo storage userInfo = pool == Pool.A ? userInfoA[user] : userInfoB[user];
-        uint256 forfeited = userInfo.rewards;
-        if (forfeited == 0) return;
-
-        PoolInfo storage poolInfo = _pool(pool);
-        if (poolInfo.totalPending < forfeited) revert InsufficientPending();
-        if (poolInfo.bookedUserRewards < forfeited) revert InsufficientBooked();
-
-        uint256 requiredTokenB = _tokenBRequired();
-        uint256 actualTokenB = _tokenBActual();
-
-        uint256 physicalDeficit = requiredTokenB > actualTokenB ? requiredTokenB - actualTokenB : 0;
-        uint256 debtCancelled = Math.min(forfeited, poolInfo.badDebt);
-        uint256 released = forfeited - debtCancelled;
-        uint256 lossAbsorbed = Math.min(released, physicalDeficit);
-        uint256 budgetReturned = released - lossAbsorbed;
-
-        userInfo.rewards = 0;
-        poolInfo.totalPending -= forfeited;
-        poolInfo.bookedUserRewards -= forfeited;
-        poolInfo.badDebt -= debtCancelled;
-
-        if (budgetReturned > 0) {
-            poolB.availableRewards += budgetReturned;
-        }
-
-        emit RewardForfeited(user, pool, forfeited, debtCancelled, lossAbsorbed, budgetReturned);
     }
 
     function _claim(Pool pool) internal {
@@ -393,9 +364,8 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
             revert PrincipalDeficit(Pool.A, balance, poolA.totalStaked);
         }
 
-        uint256 forfeited = userInfoA[msg.sender].rewards;
-
-        _forfeitRewards(Pool.A, msg.sender);
+        // 奖励保留，不再没收（v1.2 设计决策）
+        uint256 rewardsRetained = userInfoA[msg.sender].rewards;
 
         userInfoA[msg.sender].staked = 0;
         poolA.totalStaked -= principal;
@@ -409,7 +379,7 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
             revert PrincipalDeficit(Pool.A, afterBalance, poolA.totalStaked);
         }
 
-        emit EmergencyWithdrawn(msg.sender, Pool.A, principal, forfeited, block.timestamp);
+        emit EmergencyWithdrawn(msg.sender, Pool.A, principal, rewardsRetained, block.timestamp);
     }
 
     function emergencyWithdrawB() external onlyDelegateCall {
@@ -426,8 +396,8 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
             revert PrincipalDeficit(Pool.B, beforeBalance, poolB.totalStaked);
         }
 
-        uint256 forfeited = userInfoB[msg.sender].rewards;
-        _forfeitRewards(Pool.B, msg.sender);
+        // 奖励保留，不再没收（v1.2 设计决策）
+        uint256 rewardsRetained = userInfoB[msg.sender].rewards;
 
         userInfoB[msg.sender].staked = 0;
         poolB.totalStaked -= principal;
@@ -444,7 +414,7 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
             revert PrincipalDeficit(Pool.B, afterBalance, poolB.totalStaked);
         }
 
-        emit EmergencyWithdrawn(msg.sender, Pool.B, principal, forfeited, block.timestamp);
+        emit EmergencyWithdrawn(msg.sender, Pool.B, principal, rewardsRetained, block.timestamp);
     }
 
     function compoundB() external onlyDelegateCall {

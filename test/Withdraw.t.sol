@@ -695,7 +695,7 @@ contract WithdrawTest is BaseTest {
         assertEq(pA.totalStaked, 0);
     }
 
-    function testEmergencyWithdrawAForfeitsRewards() public {
+    function testEmergencyWithdrawAPreservesRewards() public {
         uint256 amount = 100e18;
         _stakeA(alice, amount);
 
@@ -706,14 +706,15 @@ contract WithdrawTest is BaseTest {
         vm.prank(ops);
         core.enableEmergencyMode();
 
+        PoolInfo memory pBefore = core.getPool(Pool.A);
+        uint256 expectedRewards = pBefore.rewardRate * 1000; // ≈ 864e18
+
         vm.prank(alice);
         core.emergencyWithdrawA();
 
-        vm.prank(alice);
-        PoolInfo memory pA = core.getPool(Pool.A);
+        // 奖励保留，不没收
         (, uint256 rewards,) = core.userInfoA(alice);
-        assertEq(rewards, 0);
-        assertEq(pA.availableRewards, 86390e18);
+        assertApproxEqAbs(rewards, expectedRewards, 1e6, "rewards preserved");
     }
 
     function testEmergencyWithdrawADoesNotTouchB() public {
@@ -755,7 +756,7 @@ contract WithdrawTest is BaseTest {
         assertEq(core.stakeTimestampB(bob), 0);
     }
 
-    function testEmergencyWithdrawBForfeitsRewards() public {
+    function testEmergencyWithdrawBPreservesRewards() public {
         uint256 amount = 100e18;
         _stakeB(bob, amount);
 
@@ -766,13 +767,15 @@ contract WithdrawTest is BaseTest {
         vm.prank(ops);
         core.enableEmergencyMode();
 
+        PoolInfo memory pBefore = core.getPool(Pool.B);
+        uint256 expectedRewards = pBefore.rewardRate * 1000;
+
         vm.prank(bob);
         core.emergencyWithdrawB();
 
-        PoolInfo memory pB = core.getPool(Pool.B);
+        // 奖励保留，不没收
         (, uint256 rewards,) = core.userInfoB(bob);
-        assertEq(rewards, 0);
-        assertEq(pB.availableRewards, 86400e18);
+        assertApproxEqAbs(rewards, expectedRewards, 1e6, "rewards preserved");
     }
 
     function testEmergencyWithdrawIgnoresPaused() public {
@@ -789,10 +792,15 @@ contract WithdrawTest is BaseTest {
         assertTrue(core.paused());
         assertTrue(core.emergencyMode());
 
+        PoolInfo memory pBefore = core.getPool(Pool.B);
+        uint256 expectedRewards = pBefore.rewardRate * 1000;
+
         vm.prank(bob);
         core.emergencyWithdrawB();
+
+        // 奖励保留
         (, uint256 rewards,) = core.userInfoB(bob);
-        assertEq(rewards, 0);
+        assertApproxEqAbs(rewards, expectedRewards, 1e6, "rewards preserved");
     }
 
     function testEmergencyWithdrawRevertsWhenNotEmergency() public {
@@ -952,7 +960,7 @@ contract WithdrawTest is BaseTest {
         harness.emergencyWithdrawA();
     }
 
-    function testEmergencyWithdrawACrossPoolDeficitAllocatesForfeit() public {
+    function testEmergencyWithdrawAPreservesRewardsWithDeficit() public {
         EngineHarness harness = new EngineHarness(address(tokenA), address(tokenB), CAP, 24 hours);
         harness.setUserModule(address(userModule));
         harness.setOperator(ops, true);
@@ -972,15 +980,15 @@ contract WithdrawTest is BaseTest {
         harness.enableEmergencyMode();
 
         vm.prank(alice);
-        vm.expectEmit(true, true, false, true, address(harness));
-        emit DualPoolRewardEngine.RewardForfeited(alice, Pool.A, 50e18, 0, 50e18, 0);
         harness.emergencyWithdrawA();
 
-        assertEq(harness.getUserA(alice).rewards, 0);
-        assertEq(harness.getPool(Pool.A).totalPending, 0);
-        assertEq(harness.getPool(Pool.A).bookedUserRewards, 0);
-        assertEq(harness.getPool(Pool.A).totalStaked, 0);
+        // 奖励保留，不没收；cross-pool deficit 不影响用户账本
+        assertEq(harness.getUserA(alice).rewards, 50e18, "rewards preserved");
+        assertEq(harness.getPool(Pool.A).totalPending, 50e18, "pending preserved");
+        assertEq(harness.getPool(Pool.A).bookedUserRewards, 50e18, "booked preserved");
+        assertEq(harness.getPool(Pool.A).totalStaked, 0, "principal withdrawn");
 
+        // 没有 cross-pool 预算回流
         assertEq(harness.getPool(Pool.B).availableRewards, 0);
         assertEq(tokenB.balanceOf(address(harness)), 200e18);
     }
@@ -999,6 +1007,8 @@ contract WithdrawTest is BaseTest {
         assertTrue(core.emergencyMode());
 
         uint256 beforeBal = tokenA.balanceOf(alice);
+        PoolInfo memory pBefore = core.getPool(Pool.A);
+        uint256 expectedRewards = pBefore.rewardRate * 1000;
 
         vm.prank(alice);
         core.emergencyWithdrawA();
@@ -1007,7 +1017,8 @@ contract WithdrawTest is BaseTest {
 
         (uint256 stakedA, uint256 rewardsA,) = core.userInfoA(alice);
         assertEq(stakedA, 0);
-        assertEq(rewardsA, 0);
+        // 奖励保留
+        assertApproxEqAbs(rewardsA, expectedRewards, 1e6, "rewards preserved");
         assertEq(core.getPool(Pool.A).totalStaked, 0);
     }
 
