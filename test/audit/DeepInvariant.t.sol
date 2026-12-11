@@ -274,9 +274,7 @@ contract DeepHandler is Test {
         if (lastUnpause != 0 && block.timestamp < lastUnpause + core.REPAUSE_COOLDOWN()) {
             return;
         }
-        bytes4[] memory ok = new bytes4[](1);
-        ok[0] = DualPoolStaking.RepauseCooldownActive.selector;
-        _call("pause", ops, abi.encodeCall(core.pause, ()), ok);
+        _call("pause", ops, abi.encodeCall(core.pause, ()), _none());
     }
 
     function unpause() external {

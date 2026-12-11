@@ -9,9 +9,12 @@
 > - **§7.1**：状态矩阵新增 `timeoutShutdown` 行；`pause` 列新增再暂停冷却约束；`withdraw` 列新增暂停超时豁免。
 > - **§7.2**：暂停最长持续 `MAX_PAUSE_DURATION`（72h），超时后本金可退出且免罚金/手续费；**超时后同时放开领奖并豁免最小领奖额（`claimA` / `claimB` / `forceClaimAll`）**，确保治理失效时已赚取的奖励不被永久冻结（P2）；解除暂停后 `REPAUSE_COOLDOWN`（48h）内不得再次暂停。
 > - **§7.3**：紧急模式激活时记录 `emergencyAt`；满 `EMERGENCY_MAX_DURATION`（7天）后任何人可调用 `timeoutShutdown()` 推进到停机，不再依赖治理活性。
+> - **§7.6**：`recoverToken` 允许全额回收协议不记账的代币（`safeTransfer`，不经 FOT 校验）；收款地址维持仅排除零地址与 Core，不限定国库（决策 L-1）；删除 `TokenRecoveryRestricted` 错误。
 > - **§8.1**：`EmergencyWithdrawn.rewardsRetained` 字段语义改为"退出时保留的奖励"（不再没收）；`RewardForfeited` 事件从生产代码移除。
 > - **§8.2**：新增错误 `UnpauseCooldownTooLong`、`RepauseCooldownActive(uint256)`、`EmergencyTimeoutNotReached(uint256)`。
 > - **§10.4**：审计 PoC #2（暂停冻结退出）、#3（Emergency 没收奖励）已关闭；F07（没收核销）随 `_forfeitRewards` 移除而废弃。
+> - **§10.1 / §10.3**：`forceClaimAll` 降级兑付先到先得列为已知取舍，并修正"暂停超时允许部分兑付"的错误描述（暂停超时仅豁免 minClaim，仍为足额支付）（决策 L-2）。
+> - **§3 / §10.1 / §10.3**：明确 `MAX_REWARD_RATE` 为数量级护栏与重锚时长推导依据，而非经济上限，列入已知取舍，并新增排期年化监控（决策 L-3）。
 >
 > **v1.1.18 修订说明（2026-12-09）**
 >
@@ -364,7 +367,7 @@ require(balanceB > requiredB, "NO_EXCESS_TOKEN_B");
 | `MAX_CATCHUP_ITERATIONS` | uint256 | 50 | 单次调用的最大计提分片数；业务入口未完整推进时回滚，公开 crank 可分批保留进度 |
 | `MAX_REWARD_DURATION` | uint256 | **365 days** | 治理指定奖励周期上限；旧notify已改为只注资 |
 | `MIN_REWARD_DURATION` | uint256 | **1 days** | 治理指定奖励周期下限；治理重锚的微排放例外见§4.5 |
-| `MAX_REWARD_RATE_A / B` | uint256 | 派生上界 | 由构造函数参数 **`maxTotalSupplyBForRewardRateCap`（>0，部署时一次性写入）** 与 `MAX_APR_BP`、`SECONDS_PER_YEAR` 推导；当前部署无正常setter，**禁止**使用运行时 `rewardTokenB.totalSupply()` 改变上界。 |
+| `MAX_REWARD_RATE_A / B` | uint256 | 派生上界 | 由构造函数参数 **`maxTotalSupplyBForRewardRateCap`（>0，部署时一次性写入）** 与 `MAX_APR_BP`、`SECONDS_PER_YEAR` 推导；当前部署无正常setter，**禁止**使用运行时 `rewardTokenB.totalSupply()` 改变上界。**定位为数量级护栏（决策 L-3）**：防止治理误填离谱数值（例如多写数个零），**不作为经济上限**，通常远高于真实排期。同时作为 §4.5 重锚在排期已结束时推导发放时长的依据（`duration = ceil(budget / MAX_REWARD_RATE_X)`，限制在 `[MIN_REWARD_DURATION, MAX_REWARD_DURATION]`）。真正的发放约束是预算覆盖检查（`rate × duration ≤ availableRewards`）、`MIN_REWARD_DURATION` 与 48h Timelock 预告。 |
 | `MAX_MIN_CLAIM_AMOUNT` | uint256 | 1e17 wei | `minClaimAmount` setter 上限 |
 | `CLAIM_COOLDOWN` | uint256 | **24 hours** | Claim / Compound / forceClaim 共享冷却；**不可调**（constant/immutable），变更需升级模块或重新部署 |
 | `FEE_TIER_1` | uint256 | **90 days** | Pool B Mature 提现费率第一档边界：`holdingDuration < FEE_TIER_1` 用 `withdrawFeeBP` |
@@ -1635,7 +1638,7 @@ function resolveBadDebt(address payer, uint256 amount) external onlyAdmin nonRee
 
 ### 7.6 recoverToken（防窃取修正）
 
-仅允许回收 **Pool A 质押代币（TokenA）** 或 **Pool B / 奖励代币（TokenB）**；其他 ERC20 直接转出，不设保护约束。
+**TokenA / TokenB**（协议记账的代币）仅可回收账本之外的盈余；**其他 ERC20**（协议不记账，例如误转入的代币）可全额回收，使用 `safeTransfer` 直接转出，不经 `_transferGross` 的 FOT 校验。**前提**：协议只对 TokenA 与 TokenB 记账；未来如新增需要记账的代币，必须同步为其增加保护分支。
 
 **状态与结算策略（强制）**：`recoverToken` **不设状态守卫**——Normal/Paused/Emergency/Shutdown 均可调用。recover 只移动账本之外的盈余，其安全边界由 excess 覆盖检查保证，而非状态机；紧急/停机状态下清理误转或外部转入代币的需求反而更高（与 §2.2「治理模块/权限修复不应被资产缺口阻断」一致）。**TokenA 路径不要求结算**：`totalStakedA` 不随 accrual 变化，A 的覆盖检查独立于 B 账本，B 的 catch-up 不得阻断 A 回收。**TokenB 路径必须先完整结算两池**（`_updateGlobalA(); _updateGlobalB();`），确保 `badDebtA/B`、`totalPendingA/B`、`availableRewardsA/B` 均为最新，再按完整 `required` 保护；分片不足时治理应先公开 `crankCatchUpPool` 再重试。
 
@@ -1660,6 +1663,7 @@ else if (token == address(rewardTokenB)) {
 } else {
     token.safeTransfer(to, amount);
     emit TokenRecovered(address(token), to, amount);
+    return;
 }
 
 _transferGross(IERC20(token), to, amount);
@@ -1667,7 +1671,7 @@ _transferGross(IERC20(token), to, amount);
 emit TokenRecovered(token, to, amount);
 ```
 
-> **收款地址约束（强制）**：`to` 除不得为 `address(0)` / Core 外，生产部署必须限制为 `feeRecipient`（国库）或经 ≥48h 治理维护的白名单地址。当前规范与既有合约仅校验"非零且非 Core"，这意味着被攻破或误操作的 Admin 可把盈余转至任意地址。§10.5 部署检查须核对 `feeRecipient`；在合约未强制 `to == feeRecipient` 前，监控必须对 `TokenRecovered.to != feeRecipient` 发出 P0 告警。后续版本建议把 `to == feeRecipient` 上升为合约级约束。
+> **收款地址（设计决策 L-1）**：`to` 仅禁止 `address(0)` 与 Core，**不限定为 `feeRecipient`**。理由：① 可回收资产已限定为账本之外的盈余，用户本金与全部负债受 excess 检查保护；② 限定为 `feeRecipient` 无法防御已被攻破的治理，因为 `feeRecipient` 本身也由同一治理经 48h 设置；③ 误转资产的合理去向通常是原转账人，需支持直接退还。真正的保护是 ≥48h Timelock：社区可在执行前发现并撤资。监控应对每一笔 `TokenRecovered` 告警，并核对 `to` 与治理提案一致。
 
 > **`forceShutdownFinalize`** 清扫同样经 `_transferGross` 转至 `feeRecipient`。recover不重排、不改份额或预算；全部pending（含未settle债权和保守保留的orphan）均计入required，且TokenB须无badDebt。
 
@@ -1948,7 +1952,8 @@ error UnexpectedSenderDebit();
 | **BadDebt 修复路径资金来源** | 付款人固定为调用门面immutable timelockGovernance绑定的48h Timelock，持币直接授权Core；Core验证绑定后单跳拉款按实收核销，不能任填用户或从空门面拉款。 | 坏账无法修复，`recoverToken`、预算调拨等依赖无坏账的治理操作被永久阻断。 |
 | **Shutdown 终态语义** | finalize前两池完整计提且badDebt=0；无本金才可裁pending至booked。旁路仍有本金时完整保留pending及其真实资金，清扫受账面残值与实际可支付额双限；后续orphan须待全本金退出后按同一安全条件再次finalize。 | 若前端/公告仍按“一律清扫 orphan”解释，会误导留仓用户对可领取奖励的预期。 |
 | **Emergency 期间奖励暂停领取** | 必须披露：Emergency 关闭全部普通奖励领取，已无本金但仍有奖励的用户也须等待。治理可经 ≥48h Timelock 转入 Shutdown；若治理未执行，满 `EMERGENCY_MAX_DURATION`（7 天）后**任何人**可调用 `timeoutShutdown()` 推进停机，随后按既有规则领取。 | 用户需等待最长 7 天；不能将 Emergency 宣传为可即时领取全部资产的模式。 |
-| **forceClaimAll 部分兑付顺序** | 健康 Normal 支持跨池足额领取且逐池满足 minClaim（**暂停超过 72h 时豁免 minClaim**）；仅坏账/Shutdown/暂停超时允许部分并豁免 minClaim，本金/费用/available 隔离，A→B 优先，未付债权保留，零支付回滚。不能宣传为全协议等比例赔付。 | 用户可能误以为所有用户统一等比例兑付、未付奖励已被没收，或忽略真实资金补入前仍可能无法付款。 |
+| **forceClaimAll 降级兑付（先到先得，决策 L-2）** | 健康状态下跨池足额领取，逐池满足 minClaim（**暂停超过 72h 时豁免 minClaim，仍为足额支付**）。**仅在存在坏账或 Shutdown 时**按当前可用余额部分兑付，A→B 优先，**先发起者先得，不按全体用户等比例分配**。可用余额已先扣除全部本金、手续费与预算（`reserved`），**本金不受影响**；未兑付部分保留为用户债权，`resolveBadDebt` 补足后可继续领取；零支付回滚。等比例分配需全体用户快照，复杂度与 gas 不可接受，不予采用。 | 存在挤兑激励：出现坏账时用户可能争相领取，后发起者可能暂时领不到。前端须在 `badDebt > 0` 时提示"当前为部分兑付、先到先得，未领部分保留，待补足后可领"；不得宣传为全协议等比例赔付。 |
+| **MAX_REWARD_RATE 宽松（决策 L-3）** | 上限由部署时的 TokenB 最大供应量 × 200% 年化推导，**不约束正常经济参数**，仅防数量级误填。未采用按 TVL 推导（空池时无法排期、质押量变化即失效、可被临时存入操纵）或可调上限（扩大治理权力，与 §3.1 冲突）。 | 治理可在预算范围内设置很高的短期发放速度（最短 `MIN_REWARD_DURATION` 内发完）；依赖 48h Timelock 让社区提前审查排期参数。前端与监控须展示排期对应的年化。 |
 | **链下监控依赖** | 监控必须覆盖 `InvariantViolated`、`InsufficientBudget`、`BadDebtResolved*`、`OutboundTransfer`、pause/emergency/shutdown、rewardRate/availableRewards 异常。 | 异常会计状态无法被及时发现，治理响应滞后。 |
 
 ### 10.2 上线前必须调整/确认的实现项
@@ -1975,10 +1980,11 @@ error UnexpectedSenderDebit();
 
 | 指标 | 触发动作 |
 | --- | --- |
-| `badDebtA > 0` 或 `badDebtB > 0` | 立即阻断 TokenB recover/rebalance 操作；准备 `resolveBadDebt`。 |
+| `badDebtA > 0` 或 `badDebtB > 0` | 立即阻断 TokenB recover/rebalance 操作；准备 `resolveBadDebt`。**补足越快，`forceClaimAll` 先到先得的挤兑窗口越短（决策 L-2）。** |
 | `balanceB + badDebt < requiredB`或本金实物不足 | 触发 P0 告警，优先 pause，再评估 emergency。 |
 | `effectiveTime > periodFinish` 且 `availableRewards > 0` | 标记stale schedule；相关入口先完整catch-up，由≥48h治理按预算约束重锚，用户/Operator不得隐式重排。 |
 | `rewardRate == 0 && availableRewards > 0 && periodFinish > effectiveTime` | 检查是否为治理取消/终态保留预算；需要新周期时由≥48h治理处理，不自动重启。 |
+| 新排期或重锚后的年化（`rewardRate × 一年秒数 ÷ totalStaked`）显著高于预期 | 在 48h Timelock 执行前复核排期参数，确认时长与预算未误填；必要时取消提案（决策 L-3）。 |
 | `OutboundTransfer.grossAmount > netReceived` | 前端/索引器展示 FOT 税费，若超过 `maxTransferFeeBP` 应回滚或告警。 |
 | pause 超过 `UNPAUSE_COOLDOWN` | 检查 catch-up 完整性后才允许治理 unpause。 |
 
@@ -2080,7 +2086,7 @@ error UnexpectedSenderDebit();
 - [ ] Core 角色事件：`RoleGranted` / `RoleRevoked`、`UserModuleUpdated` / `AdminModuleUpdated` / `SuperAdminTransferred` 触发告警
 - [ ] 两个 Timelock：`CallScheduled` / `CallExecuted` / `Cancelled` / `MinDelayChange` 触发告警
 - [ ] 门面：`FacadeExecuted` 按 `timelock` 索引，区分 48h / 72h 来源；**注意：revert 路径下 `FacadeExecuted` 不会落链**，失败意图须通过两把 Timelock 的 `CallScheduled(target == facade)` + 缺失的 `CallExecuted` / `CallCancelled` 组合识别（与 §8.1 "失败意图的追踪路径" 对齐）
-- [ ] `TokenRecovered.to != feeRecipient`（或白名单）触发 P0 告警（§7.6）
+- [ ] 每一笔 `TokenRecovered` 触发告警，并核对 `to` 与治理提案一致（§7.6，决策 L-1）
 - [ ] 同一交易内同池 `RewardScheduleCancelled` 紧接 `RewardScheduled` 的组合触发告警（§6.2 同 batch 边界）
 
 #### 文档与公告
@@ -2088,7 +2094,7 @@ error UnexpectedSenderDebit();
 - [ ] 用户公告披露：FOT 税费由用户承担、Emergency 奖励冻结、Shutdown 清算规则
 - [ ] 前端展示：gross/net 金额、紧急模式状态、Timelock 延迟
 - [ ] 审计范围明确：覆盖所有入口、角色权限、资金路径
-- [ ] 上线文档写明以下治理决策：① 超级锁是否可调用常规 wrapper（§2.1.1 第 9 条）；② `cancel + schedule` 同 batch 的治理策略（§6.2）；③ `recoverToken` 收款地址白名单（§7.6）；④ proposer / canceller 拆分方案；⑤ executor liveness 选择；⑥ 活跃窗重锚的用户影响（可降速、微排放会提前结束窗口），前端须展示重锚后的 rate 与新的 `periodFinish`（§4.5 / §6.2）；⑦ `forceShutdownFinalize` 不是关闭合约：用户仍可退本金、领保留奖励，前端不得显示"已关闭/不可提现"（§7.4）
+- [ ] 上线文档写明以下治理决策：① 超级锁是否可调用常规 wrapper（§2.1.1 第 9 条）；② `cancel + schedule` 同 batch 的治理策略（§6.2）；③ `recoverToken` 收款地址不限制的理由与监控方案（§7.6，决策 L-1）；④ proposer / canceller 拆分方案；⑤ executor liveness 选择；⑥ 活跃窗重锚的用户影响（可降速、微排放会提前结束窗口），前端须展示重锚后的 rate 与新的 `periodFinish`（§4.5 / §6.2）；⑦ `forceShutdownFinalize` 不是关闭合约：用户仍可退本金、领保留奖励，前端不得显示"已关闭/不可提现"（§7.4）
 
 #### 最终验证
 
