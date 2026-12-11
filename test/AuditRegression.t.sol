@@ -7,11 +7,7 @@ import {DualPoolRewardEngine} from "../src/core/DualPoolRewardEngine.sol";
 import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
 import {EngineHarness} from "./EngineHarness.sol";
 
-/// @notice 混合测试文件：部分为回归测试（通过=已修复），部分为未修复 PoC（通过=问题仍存在）。
-/// @dev 已修复：#2 暂停超时退出、#3 Emergency 不没收奖励、#4 Shutdown 免罚金、#5 Early Exit 奖励保留、
-///           #6 手续费向上取整、#7 WADP 资历封顶、#8 Compound 尊重 TVL cap。
-/// @dev 待全部修复后，本文件可删除，测试移至正式测试文件。
-contract AuditPoCTest is BaseTest {
+contract AuditRegressionTest is BaseTest {
     // PoC #1 (module state var overwrote Core `_owner`) fixed via DualPoolBase; regression in ModuleStorage.t.sol.
 
     function _stakeA(address u, uint256 amt) internal {
@@ -320,7 +316,7 @@ contract AuditPoCTest is BaseTest {
 
     /// #4) Shutdown exempts early-exit penalty (monotonicity principle per §7.4).
     ///     Emergency exempts penalty, so Shutdown must not be stricter.
-    function testPoC_ShutdownExemptsEarlyPenalty() public {
+    function testRegress_ShutdownExemptsEarlyPenalty() public {
         _stakeB(bob, 100e18);
         _forceShutdown();
 
@@ -336,7 +332,7 @@ contract AuditPoCTest is BaseTest {
 
     /// #5) Early partial withdraw preserves accrued rewards (design change v1.1.18).
     ///     Users can claimB first then withdrawB to avoid forfeiture, so mandatory forfeiture was removed.
-    function testPoC_PartialEarlyExitPreservesRewards() public {
+    function testRegress_PartialEarlyExitPreservesRewards() public {
         _stakeB(bob, 100e18);
         _fundAndSchedule(Pool.B, 700e18, 7 days);
         vm.warp(block.timestamp + 6 days); // still inside 7-day rolling lock
@@ -353,7 +349,7 @@ contract AuditPoCTest is BaseTest {
     }
 
     /// #6) Normal-exit fee rounds UP to 1 wei when withdrawing in small chunks (Ceil fix v1.1.18).
-    function testPoC_WithdrawFeeRoundsUpToNonZero() public {
+    function testRegress_WithdrawFeeRoundsUpToNonZero() public {
         _stakeB(bob, 1e18);
         vm.warp(block.timestamp + 8 days); // unlocked, holding < 90d => withdrawFeeBP (100bp)
         vm.prank(bob);
@@ -365,7 +361,7 @@ contract AuditPoCTest is BaseTest {
     /// #7) WADP caps seniority at FEE_TIER_2 (180 days) per §4.4 v1.1.18.
     ///     A 400-day-old position adding 100 TKB gets at most 180 days of seniority transferred.
     ///     Result: new stakeTimestamp ≈ now - 90 days → holding ~98 days → midTermFeeBP applies.
-    function testPoC_WadpCapsSeniorityAtFeeTier2() public {
+    function testRegress_WadpCapsSeniorityAtFeeTier2() public {
         _stakeB(bob, 100e18);
         vm.warp(block.timestamp + 400 days);
         _stakeB(bob, 100e18);
@@ -378,7 +374,7 @@ contract AuditPoCTest is BaseTest {
 
     /// #8) compoundB respects Pool B maxTVLCap (fixed v1.1.18).
     ///     Compounding now checks `totalStakedB + rA + rB <= cap`, reverts with CapExceeded if exceeded.
-    function testPoC_CompoundRespectsTVLCap() public {
+    function testRegress_CompoundRespectsTVLCap() public {
         EngineHarness harness = new EngineHarness(address(tokenA), address(tokenB), CAP, 24 hours);
         harness.setAdminModule(address(adminModule));
         harness.setUserModule(address(userModule));

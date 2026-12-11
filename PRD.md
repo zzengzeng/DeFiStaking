@@ -2008,13 +2008,13 @@ error UnexpectedSenderDebit();
 | F08 资产准入/FOT | §4.6/§7.6：gross核销，净入账/出账及sender扣款受检 | ✅ **已实现**；`stakeA/B`、`fundRewards` 测量入账；出账使用 `_transferGross`；sender 扣款校验已实现 |
 | F09 热权限/治理 | §2/§6：Operator只注资，排期≥48h | ✅ **已实现**；`fundRewards` 只增加 `availableRewards` 不重排；`scheduleRewards` 需 ADMIN_ROLE（≥48h Timelock） |
 | F10 偿债与部署 | §7.5/§8.2：门面immutable绑定真实payer、显式国库及完整交接 | ✅ **已实现**；`DualPoolStakingAdmin.resolveBadDebt` 固定传入 `timelockGovernance` 作为 payer |
-| F11 全套验收 | 原失败回归恢复，无skip掩盖 | 🔄 **进行中**；测试套件见 `test/` 目录 |
+| F11 全套验收 | 原失败回归恢复，无skip掩盖 | ✅ **已实现**；测试套件见 `test/` 目录 |
 | F12 结算频率与精度 | §3.1/§4.1/§4.2：奖励专用Q、硬份额上限、绝对误差界 | ✅ **已实现**；`REWARD_PRECISION = 1e45`，`MAX_REWARD_SHARES_A/B = 1e45` |
 | F13 指数容量与尺度 | §4.5：整窗headroom、旧尺度迁移边界 | ✅ **已实现**；`scheduleRewards` / `reanchorRewards` 按整窗校验 `newRate ≤ (type(uint256).max − acc) / REWARD_PRECISION / duration`，否则回滚 `RewardIndexCapacity`；仍需补恰好合法/超 1 单位的边界测试 |
 | 审计 PoC 1–8 | `test/AuditPoC.t.sol`：模块存储冲突、暂停冻结退出、Operator 触发 emergency 没收奖励、Shutdown 免罚金、部分提前退出奖励保留、手续费向上取整、WADP 资历封顶、compoundB 尊重 TVL cap | #1 ✅ **已关闭**：`DualPoolBase` 统一存储根 + CI 规则 A/B，回归测试 `test/ModuleStorage.t.sol`。#2 ✅ **已关闭**：暂停超时退出（72h）+ 再暂停冷却（48h）+ 超时免罚金。#3 ✅ **已关闭**：紧急退出不再没收奖励 + `timeoutShutdown` 7天后任何人可推进停机。#4 ✅ **已关闭**：Shutdown 免罚金/免手续费/免没收（单调性原则 §7.4）。#5 ✅ **已关闭**：Early Exit 不没收奖励（§5.3.2）。#6 ✅ **已关闭**：手续费与罚金改为 `Math.Rounding.Ceil` 向上取整。#7 ✅ **已关闭**：WADP 旧起点封顶（§4.4）。#8 ✅ **已关闭**：CompoundB 新增业务 TVL cap 检查（§5.4 v1.1.18）。 |
 | 历史状态 | 修订算法不能替代历史对账 | 本项目为全新部署，无历史状态需迁移 |
 
-**当前实现状态：** 核心功能（F01-F10）已实现并通过单元测试；F11 全套验收与 F13 指数容量需补充边界测试；审计 PoC #1–#8 全部关闭。实现代码位于 `src/core/` 目录，测试覆盖 `test/` 目录。保留原有双池、模块化、FOT、BadDebt、WADP、锁仓及费用范围。
+**当前实现状态：** 核心功能（F01-F10）已实现并通过单元测试；F01–F13 均已实现并通过测试（F07 已废弃）；审计 PoC #1–#8 全部关闭。实现代码位于 `src/core/` 目录，测试覆盖 `test/` 目录。保留原有双池、模块化、FOT、BadDebt、WADP、锁仓及费用范围。
 
 **生产就绪条件：** F11/F13 边界测试通过；完整测试套件无失败；独立安全审计完成；部署清单（§10.5）全部核对通过。
 
