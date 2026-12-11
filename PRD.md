@@ -15,6 +15,7 @@
 > - **§10.4**：审计 PoC #2（暂停冻结退出）、#3（Emergency 没收奖励）已关闭；F07（没收核销）随 `_forfeitRewards` 移除而废弃。
 > - **§10.1 / §10.3**：`forceClaimAll` 降级兑付先到先得列为已知取舍，并修正"暂停超时允许部分兑付"的错误描述（暂停超时仅豁免 minClaim，仍为足额支付）（决策 L-2）。
 > - **§3 / §10.1 / §10.3**：明确 `MAX_REWARD_RATE` 为数量级护栏与重锚时长推导依据，而非经济上限，列入已知取舍，并新增排期年化监控（决策 L-3）。
+> - **§10.1**：明确坏账在正常操作下不可达（由排期整窗预留、同步扣减、调拨仅限闲置预算等机制保证，并由不变量持续验证），坏账逻辑保留为防御性兜底（决策 L-4）。
 >
 > **v1.1.18 修订说明（2026-12-09）**
 >
@@ -1950,6 +1951,7 @@ error UnexpectedSenderDebit();
 | **FOT TokenB 出账税费由用户承担** | 前端与公告必须展示合约转出 gross、用户预计到手 net、最大税费保护 `maxTransferFeeBP`；链上账本按 gross 核销。 | 用户实际到账少于 claim/withdraw 账面金额，属于代币税费经济结果而非协议补贴项。 |
 | **长时间无人交互的奖励结算** | 修改份额/预算、领取、排期、偿债和finalize前按相关池完整catch-up；公开crank全状态可用。pause、enableEmergencyMode及shutdown激活只设状态/冻结点，不能要求成功计提或Token查询。 | 旧周期奖励可能被新用户分走、重复排期、跳过确权或产生非预期坏账。 |
 | **BadDebt 修复路径资金来源** | 付款人固定为调用门面immutable timelockGovernance绑定的48h Timelock，持币直接授权Core；Core验证绑定后单跳拉款按实收核销，不能任填用户或从空门面拉款。 | 坏账无法修复，`recoverToken`、预算调拨等依赖无坏账的治理操作被永久阻断。 |
+| **BadDebt 为理论兜底（决策 L-4）** | 坏账仅在"已承诺排放 > 可用预算"时产生。排期须预留整窗预算（`rate × duration ≤ availableRewards`），每次计提预算与剩余承诺同步扣减，`rebalanceBudgets` 仅能移出超出剩余承诺的闲置预算，重锚按预算向下取整，排放速度与 TVL 无关。故正常操作下 `availableRewards ≥ rewardRate × (periodFinish − lastUpdateTime)` 恒成立，坏账不可达；该性质由不变量 `invariant_noBadDebtAndScheduleFunded`（2000 轮 × 150 步）持续验证。坏账相关逻辑（`resolveBadDebt`、`forceClaimAll` 降级兑付、坏账时阻断领奖/救回/调拨/finalize）保留为防御性兜底。 | 若未来代码修改破坏上述不变式，兜底逻辑保证本金不受影响、奖励按 §10.1 L-2 规则降级处理；任何新增的预算移动或排期入口都必须维持该不变式，并补充对应不变量测试。 |
 | **Shutdown 终态语义** | finalize前两池完整计提且badDebt=0；无本金才可裁pending至booked。旁路仍有本金时完整保留pending及其真实资金，清扫受账面残值与实际可支付额双限；后续orphan须待全本金退出后按同一安全条件再次finalize。 | 若前端/公告仍按“一律清扫 orphan”解释，会误导留仓用户对可领取奖励的预期。 |
 | **Emergency 期间奖励暂停领取** | 必须披露：Emergency 关闭全部普通奖励领取，已无本金但仍有奖励的用户也须等待。治理可经 ≥48h Timelock 转入 Shutdown；若治理未执行，满 `EMERGENCY_MAX_DURATION`（7 天）后**任何人**可调用 `timeoutShutdown()` 推进停机，随后按既有规则领取。 | 用户需等待最长 7 天；不能将 Emergency 宣传为可即时领取全部资产的模式。 |
 | **forceClaimAll 降级兑付（先到先得，决策 L-2）** | 健康状态下跨池足额领取，逐池满足 minClaim（**暂停超过 72h 时豁免 minClaim，仍为足额支付**）。**仅在存在坏账或 Shutdown 时**按当前可用余额部分兑付，A→B 优先，**先发起者先得，不按全体用户等比例分配**。可用余额已先扣除全部本金、手续费与预算（`reserved`），**本金不受影响**；未兑付部分保留为用户债权，`resolveBadDebt` 补足后可继续领取；零支付回滚。等比例分配需全体用户快照，复杂度与 gas 不可接受，不予采用。 | 存在挤兑激励：出现坏账时用户可能争相领取，后发起者可能暂时领不到。前端须在 `badDebt > 0` 时提示"当前为部分兑付、先到先得，未领部分保留，待补足后可领"；不得宣传为全协议等比例赔付。 |

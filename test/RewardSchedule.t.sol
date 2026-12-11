@@ -681,4 +681,37 @@ contract RewardScheduleTest is BaseTest {
         assertEq(afterReschedule.lastUpdateTime, block.timestamp);
         assertEq(afterReschedule.availableRewards, budget);
     }
+
+    function _scheduleCapacityHarness(uint256 budget) internal returns (EngineHarness harness) {
+        harness = new EngineHarness(address(tokenA), address(tokenB), CAP, 24 hours);
+        harness.setUserModule(address(userModule));
+        harness.setAdminModule(address(adminModule));
+        harness.setAdmin(alice, true);
+        harness.setOperator(ops, true);
+
+        deal(address(tokenB), ops, budget);
+        vm.startPrank(ops);
+        tokenB.approve(address(harness), budget);
+        harness.fundRewards(Pool.A, budget);
+        vm.stopPrank();
+
+        uint256 headroom = 1000 * 10 days;
+        harness.seedAcc(Pool.A, type(uint256).max - headroom * harness.REWARD_PRECISION());
+    }
+
+    function testScheduleRewardsIndexCapacityExactBoundarySucceeds() public {
+        EngineHarness harness = _scheduleCapacityHarness(1000 * 10 days);
+
+        vm.prank(alice);
+        harness.scheduleRewards(Pool.A, 10 days);
+        assertEq(harness.getPool(Pool.A).rewardRate, 1000);
+    }
+
+    function testScheduleRewardsIndexCapacityOneOverReverts() public {
+        EngineHarness harness = _scheduleCapacityHarness(1001 * 10 days); // newRate = 1001
+
+        vm.prank(alice);
+        vm.expectRevert(DualPoolAdminModule.RewardIndexCapacity.selector);
+        harness.scheduleRewards(Pool.A, 10 days);
+    }
 }

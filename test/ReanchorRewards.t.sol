@@ -301,4 +301,37 @@ contract ReanchorRewardsTest is BaseTest {
         vm.prank(address(facade));
         newCore.reanchorRewards(Pool.A);
     }
+
+    function _reanchorCapacityHarness(uint256 budget)
+        internal
+        returns (EngineHarness harness, DualPoolStakingAdmin facade)
+    {
+        (harness, facade) = _newHarness();
+
+        deal(address(tokenB), ops, budget);
+        vm.startPrank(ops);
+        tokenB.approve(address(harness), budget);
+        harness.fundRewards(Pool.A, budget);
+        vm.stopPrank();
+
+        uint256 headroom = 1000 * 1 days;
+        harness.seedAcc(Pool.A, type(uint256).max - headroom * harness.REWARD_PRECISION());
+    }
+
+    function testReanchorRewardsIndexCapacityExactBoundarySucceeds() public {
+        (EngineHarness harness, DualPoolStakingAdmin facade) = _reanchorCapacityHarness(1000 * 1 days);
+
+        vm.prank(address(facade));
+        harness.reanchorRewards(Pool.A);
+        PoolInfo memory p = harness.getPool(Pool.A);
+        assertEq(p.rewardRate, 1000);
+    }
+
+    function testReanchorRewardsIndexCapacityOneOverReverts() public {
+        (EngineHarness harness, DualPoolStakingAdmin facade) = _reanchorCapacityHarness(1001 * 1 days);
+
+        vm.prank(address(facade));
+        vm.expectRevert(DualPoolAdminModule.RewardIndexCapacity.selector);
+        harness.reanchorRewards(Pool.A);
+    }
 }
