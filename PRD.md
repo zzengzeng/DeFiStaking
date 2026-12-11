@@ -7,9 +7,9 @@
 > - **§5.5**：紧急退出不再没收奖励（`_forfeitRewards` 已移除）；用户本金退出后奖励保留在账本，停机后可领取。
 > - **§6.1**：移除"Emergency 放弃奖励回流 B 预算"的路由（奖励不再没收）。
 > - **§7.1**：状态矩阵新增 `timeoutShutdown` 行；`pause` 列新增再暂停冷却约束；`withdraw` 列新增暂停超时豁免。
-> - **§7.2**：暂停最长持续 `MAX_PAUSE_DURATION`（72h），超时后本金可退出且免罚金/手续费；解除暂停后 `REPAUSE_COOLDOWN`（48h）内不得再次暂停。
+> - **§7.2**：暂停最长持续 `MAX_PAUSE_DURATION`（72h），超时后本金可退出且免罚金/手续费；**超时后同时放开领奖并豁免最小领奖额（`claimA` / `claimB` / `forceClaimAll`）**，确保治理失效时已赚取的奖励不被永久冻结（P2）；解除暂停后 `REPAUSE_COOLDOWN`（48h）内不得再次暂停。
 > - **§7.3**：紧急模式激活时记录 `emergencyAt`；满 `EMERGENCY_MAX_DURATION`（7天）后任何人可调用 `timeoutShutdown()` 推进到停机，不再依赖治理活性。
-> - **§8.1**：`EmergencyWithdrawn.rewardsForfeited` 字段语义改为"退出时保留的奖励"（不再没收）；`RewardForfeited` 事件从生产代码移除。
+> - **§8.1**：`EmergencyWithdrawn.rewardsRetained` 字段语义改为"退出时保留的奖励"（不再没收）；`RewardForfeited` 事件从生产代码移除。
 > - **§8.2**：新增错误 `UnpauseCooldownTooLong`、`RepauseCooldownActive(uint256)`、`EmergencyTimeoutNotReached(uint256)`。
 > - **§10.4**：审计 PoC #2（暂停冻结退出）、#3（Emergency 没收奖励）已关闭；F07（没收核销）随 `_forfeitRewards` 移除而废弃。
 >
@@ -87,7 +87,6 @@
 > - **§8**：事件 `ForceClaimed` 更名为 `ForceClaimedAll`，与代码一致。
 > - **§8**：`ShutdownActivated` 增加 `currentTime` 字段，与代码一致。
 > - **§8**：新增自定义事件 `UnpausedAt(address indexed sender, uint256 frozenAt, uint256 delta, uint256 currentTime)`，替代 OZ 的 `Unpaused`（记录完整的恢复信息）。
-> - **§8**：修正 `RewardForfeited` 参数名拼写 `lossAvsorbed` → `lossAbsorbed`（与代码一致）。
 >
 > **v1.1.8 修订说明（2026-11-07）**
 >
@@ -124,8 +123,6 @@
 > - **§5.3**：`withdrawB` 在 Early Exit / Mature 两个分支中，全额退出后必须清零 `unlockTimeB[user]` 与 `stakeTimestampB[user]`。
 > - **§5.4**：`claimA/claimB` 在 `shutdownMode` 下豁免 `minClaimAmount`；非 Shutdown 仍严格校验。
 > - **§5.2**：明确 `compoundB` 豁免 `minStakeAmountB`（无外部转账、无 dust 攻击面），但不豁免 `MAX_REWARD_SHARES_B` 与奖励数值硬上限。
-> - **§5.3.2**：没收助手的"分别发事件"改为通过 `RewardForfeited` 同时记录 `debtCancelled` / `lossAbsorbed` / `budgetReturned` 三个分量。
->
 > **v1.1.3 修订说明（2026-11-06）**
 >
 > - **§5.4**：`claimA/claimB` 恢复 `_updateGlobalA/B + _settleUserX` 步骤；明确跨池 `badDebt` 检查需要两池都先计提（与 §10.2 "结算对应池" 的关系：结算是目标池，计提更新是两池）。
@@ -179,7 +176,7 @@
 | **不变量弹性豁免** | 普通金融操作执行严格检查；暂停/开启紧急模式不得被已有缺口阻断；独立A退本、紧急退本及部分兑付按各自资金保护规则降级，不把原有B缺口作为阻断全部退出的理由，也不豁免真实本金覆盖。 |
 | **WADP 防套利** | 任何追加质押行为必须通过时间加权算法重算持仓起点，严禁通过 1 wei 追加重置费率阶梯。 |
 | **TVL 校验完整性** | 所有 Stake 操作的 Cap 检查必须包含 **“真实入账的拟新增量”**，防范闪电贷瞬时攻击与 FOT 额度虚占。 |
-| **空池重锚与预算守恒** | 空池不释放奖励；开启/取消/重排及过期重锚仅走48h治理，使用统一有效计息时间 `effectiveTime`，满足 **`rate ≤ MAX_REWARD_RATE_X`、`rate × duration ≤ availableRewardsX`**。注资、质押、复投、罚金/没收回流及调拨均不隐式重排；余数留在预算（见 **§4.5**、**§6.2**）。 |
+| **空池重锚与预算守恒** | 空池不释放奖励；开启/取消/重排及过期重锚仅走48h治理，使用统一有效计息时间 `effectiveTime`，满足 **`rate ≤ MAX_REWARD_RATE_X`、`rate × duration ≤ availableRewardsX`**。注资、质押、复投、罚金回流及调拨均不隐式重排；余数留在预算（见 **§4.5**、**§6.2**）。 |
 | **用户奖励账本对账** | Core 维护 `bookedUserRewardsA/B`（各池 `userInfo*.rewards` 之和），与 `totalPending` 对账，支撑停机 `forceShutdownFinalize` 与 orphan pending 清扫（见 **§3.2**、**§7.4**）。 |
 | **FOT 税费由用户承担** | 入账与出账均不由池子补贴 FOT 税；`maxTransferFeeBP` 对称封顶；前端须展示「合约转出额 vs 预计到手」（见 **§4.6**）。 |
 | **终局状态越往后、对用户越宽松（单调性原则）** | 协议终局状态按 Normal → Emergency → Shutdown 演进，每后一状态对用户的退出条件必须**不严于**前一状态。Emergency 已免除本金罚金，Shutdown 作为最末状态，不得比 Emergency 更严格。具体体现：Shutdown 下 Pool B 视为全部解锁——不收提前退出罚金、不收到期手续费、不没收奖励。未来新增终局状态须按此原则校验。**Paused 是临时、可撤销的状态**，由 P1"退出权最终可达"和 #2 的 72h 上限约束，不纳入单调性链。 |
@@ -202,7 +199,7 @@
 | **`DualPoolAdminModule`** | 纯奖励注资、治理排期与setter、`forceShutdownFinalize`、`resolveBadDebt` 等；旧 `notifyRewardAmount*` 兼容入口不得继续重排 |
 | **`DualPoolStakingAdmin`** | Timelock 可调用的Admin门面；以不可变 `timelockGovernance` / `timelockSuper` 分别鉴权48h常规与72h超级wrapper，不采用Ownable门面 |
 
-> **实现形态**：当前版本采用模块内联函数而非独立 library。WADP 计算（`_updateWADP`）、费率计算（`_feeBP`）、奖励没收（`_forfeitRewards`）等逻辑直接定义在 `DualPoolUserModule` 中；重锚逻辑在 `DualPoolAdminModule` 中。若未来拆分为 library，须保证存储布局与 delegatecall 语义兼容。
+> **实现形态**：当前版本采用模块内联函数而非独立 library。WADP 计算（`_updateWADP`）、费率计算（`_feeBP`）等逻辑直接定义在 `DualPoolUserModule` 中；重锚逻辑在 `DualPoolAdminModule` 中。若未来拆分为 library，须保证存储布局与 delegatecall 语义兼容。
 
 
 ### 1.5 存储布局规则（强制）
@@ -314,21 +311,14 @@ $$BalanceB + BadDebt_{A} + BadDebt_{B} \ge TotalStakedB + TotalPending_{A+B} + A
 >
 > **明确例外**：`pause` / `enableEmergencyMode`仅写防御状态，不依赖Token查询、完整catch-up或不变量成功；公开crank只推进合法计提，不能因需修复的实物缺口而失去推进能力。正常/停机的A本金退出只依赖A本金覆盖与合法A账本，不能被B缺口阻断。紧急退本仍须保证对应Token余额足额覆盖全池本金；部分兑付按§5.4只核销实付并保留未付债权，不能增加原有缺口。上述路径可报告既有缺口，但不能跳过sender扣款、真实本金与用户记录保护。治理模块/权限修复不应被资产缺口阻断；治理提费、recover和停机清扫仍须满足各自资金保留条件。
 
-**罚金路由与奖励没收（闭环逻辑）**
+**罚金路由与奖励保留（闭环逻辑）**
 
-* **WithdrawA（正常路径）**：**无锁、无本金手续费**；仅扣减 `userStakedA` / `totalStakedA` 并全额转出 TokenA 本金。已确权奖励仍留在 `rewardsA`，由 `claimA()` 单独兑付，**不在 `withdrawA` 中没收或外转罚金**。
-* **EmergencyWithdrawA**：紧急模式下用户退出Pool A本金并明确放弃本池未领奖励时，同额核销用户rewards、booked与pending；先消减对应未出资badDebt，仅将有资金支持且未用于吸收既有实物缺口的部分记入 **`availableRewardsB`**（跨池预算回流，与正常 `withdrawA` 无关；详见§5.5、§7.3）。
-* > **经济模型声明 (Cross-pool Routing)**：`emergencyWithdrawA`等路径下可安全回流的已出资奖励重定向至Pool B预算；终态已停止新增排放，回流不自动重排，也不代表紧急/停机下继续发奖。**与「Pool A 正常提款零费零锁」不矛盾**。
+* **WithdrawA（正常路径）**：无锁、无本金手续费；仅扣减 `userStakedA` / `totalStakedA` 并全额转出 TokenA 本金。已确权奖励保留在 `rewardsA`，由 `claimA()` 单独兑付。
+* **EmergencyWithdrawA / EmergencyWithdrawB**：仅退回本金，**奖励保留**在 `rewards` / `bookedUserRewards` / `totalPending`，不核销、不回流预算；进入停机后按正常路径领取（v1.2 决策 #3）。
+* **WithdrawB（Early Exit 罚金）**：罚金留在合约内，计入 `availableRewardsB`；**奖励保留**，由 `claimB` 领取。
+* **结果**：罚金在内部转入预算，不转出 TokenB；本金按实际 gross 转账；罚金回流不自动改变奖励排期。
 
-
-
-
-* **WithdrawB (TokenB 罚金 & 没收奖励)**:
-* 罚金留在合约内，增加 `availableRewardsB`。
-* 没收奖励先按上述规则核销用户rewards、booked、pending及对应badDebt，再把可安全回流部分转入 `availableRewardsB`；不把未出资债权变成预算。
-* **结果**：罚金/奖励在内部转桶的动作不转出TokenB，本金退还另按实际gross转账；回流不自动改变奖励排期，仍须验证会计与资金保护。
-
-
+自 v1.2 起不存在任何跨池奖励回流路径。
 
 **不变量各项含义**
 
@@ -336,7 +326,7 @@ $$BalanceB + BadDebt_{A} + BadDebt_{B} \ge TotalStakedB + TotalPending_{A+B} + A
 | --- | --- | --- |
 | `totalStakedB` | Pool B 全部质押本金之和 | TokenB |
 | `totalPendingA/B` | 已排放未兑付奖励的保守负债预留，覆盖booked及合法未settle债权 | TokenB |
-| `availableRewardsA/B` | 各池未确权奖励预算，含已排期未来承诺及未排余额 | B另含罚金与安全奖励回流；不能据此随意搬走活跃排期预算 |
+| `availableRewardsA/B` | 各池未确权奖励预算，含已排期未来承诺及未排余额 | **B 另含 Early Exit 罚金**；不能据此随意搬走活跃排期预算 |
 | `badDebtA/B` | 完整排放确权后尚未获资金支持的奖励缺口 | 用户对应债权必须已纳入 `totalPending`；不能只记录坏账却遗漏债权 |
 | `unclaimedFeesB` | 已产生但未提取的 Mature 提现手续费 | 提取后公式右侧同步减少 |
 
@@ -450,11 +440,11 @@ uint256 public minClaimAmount;        // 合约初始值为 0（无门槛）；A
 | `lastUpdateTimeA / B` | uint256 | 上次全局结算锚点 | timestamp |
 | `accRewardPerTokenA / B` | uint256 | 全局每原始单位累计收益指数（× REWARD_PRECISION） | — |
 | `totalStakedA / B` | uint256 | 全池质押总量 | weiA / weiB |
-| `availableRewardsA / B` | uint256 | 未释放奖励预算（B 池含没收奖励及罚金） | weiB |
+| `availableRewardsA / B` | uint256 | 未释放奖励预算（**B 池含 Early Exit 罚金**） | weiB |
 | `totalPendingA / B` | uint256 | 已排放未兑付奖励的保守负债预留，含未逐用户 settle 的债权与可能的 orphan | weiB |
 | `unclaimedFeesB` | uint256 | **已收取但未被管理员提取的提现手续费** | weiB |
 | `rewardDurationA / B`（`PoolInfo.rewardDuration`） | uint256 | 各池默认排放时长（秒）；仅供48h治理 `scheduleRewards*(0)` 使用；`0` 表示未设默认，治理须传显式duration或先设置默认；Operator注资不使用此值 | seconds |
-| `bookedUserRewardsA / B` | uint256 | 链上汇总：该池所有 `userInfo*.rewards` 之和；在 settle / claim / compound / forfeit / emergency 路径增减；用于停机清算 | weiB |
+| `bookedUserRewardsA / B` | uint256 | 链上汇总：该池所有 `userInfo*.rewards` 之和；**在 settle 时增加，在 claim / forceClaimAll / compound 时减少**；用于停机清算 | weiB |
 
 > **实现形态（允许但需固定）**：上述 per-pool 字段可用单个 `PoolInfo` struct 或独立全局变量实现。若采用 struct，必须把 `bookedUserRewards` 一并纳入（`StakeTypes.PoolInfo` 现已包含 `bookedUserRewards`，字段顺序已冻结），且字段顺序在首次部署后不可变更（delegatecall 模块与 Core 共享槽位）。对外 getter 形状须固定：`PoolInfo public poolA` 自动生成的 getter 返回整条字段元组，**不能按字段单独调用 `poolA.tvlCap()`**；若希望 ABI 与 PRD 名称一致（如 `maxTVLCapA()` / `totalStakedA()`），必须额外编写显式 view getter。两种方式的 ABI 须在部署清单中固定并同步前端/索引器。
 
@@ -655,7 +645,7 @@ function _settleUserX(address user) internal {
 
 ```
 
-> **`bookedUserRewardsX` 同步约束（强制）**：`bookedUserRewardsX` 的**递增只能发生在 `_settleUserX` 内部**。任何调用方（claim / withdraw / compound / emergency / forceClaimAll）不得在外部自行执行 `booked += earned`，否则会重复记账或漏记。`bookedUserRewardsX` 的递减只发生在实际支付（claim / withdraw / emergency forfeit）路径，与 `rewardsX[user]` 同步扣减。
+> **`bookedUserRewardsX` 同步约束（强制）**：`bookedUserRewardsX` 的**递增只能发生在 `_settleUserX` 内部**。任何调用方（claim / withdraw / compound / emergency / forceClaimAll）不得在外部自行执行 `booked += earned`，否则会重复记账或漏记。`bookedUserRewardsX` 的递减只发生在实际支付（claim / forceClaimAll / compound）路径，与 `rewardsX[user]` 同步扣减。
 
 > **实现与验收边界**：外层 Fail-safe 可以重复写入相同快照，但不能依赖各入口自行补写。组件/ABI需与代码核对，安全行为须满足本PRD及回归测试；现有实现不能反向覆盖本规范。
 
@@ -724,7 +714,7 @@ function _updateWADP(
 
 `reanchorRewardsX` **忽略** `rewardDurationX`（该默认值仅供 `scheduleRewardsX(0)` 使用）；它不接收时长参数，时长由下方分支算法唯一确定。实现不得复用 `scheduleRewardsX` 中读取默认时长的路径。
 
-仅允许经 **≥48h Timelock** 的治理 `scheduleRewardsA/B`、`reanchorRewardsA/B` 或取消排期入口修改周期。首笔 `stakeA/stakeB`、复投进入空B池、普通注资、罚金/没收回流、`rebalanceBudgets` 调入及 `resolveBadDebt` 剩余款均不隐式重排；Operator不能通过上述路径改变已注入预算的发放速度。空池不消耗预算，新用户只按原速率参加剩余窗口；窗口过期后等待治理重锚。
+仅允许经 **≥48h Timelock** 的治理 `scheduleRewardsA/B`、`reanchorRewardsA/B` 或取消排期入口修改周期。首笔 `stakeA/stakeB`、复投进入空B池、普通注资、罚金回流、`rebalanceBudgets` 调入及 `resolveBadDebt` 剩余款均不隐式重排；Operator不能通过上述路径改变已注入预算的发放速度。空池不消耗预算，新用户只按原速率参加剩余窗口；窗口过期后等待治理重锚。
 
 | 优先级 | 条件 | 行为 |
 | --- | --- | --- |
@@ -1006,16 +996,6 @@ if (block.timestamp < unlockTimeB[user]) {
 
 **Shutdown状态守卫**：`withdrawB` 在 Shutdown 下忽略 `paused`，按上述"视为全部解锁"规则执行——费率恒为 0。完整计提使用终态冻结点，退本前须验证全池 B 本金物理覆盖并保护转出后的剩余本金。
 
-**统一奖励没收助手**（仅供 §5.5 Emergency 路径调用）：先完成相关池计提与本人settle，`F = rewardsX[user]`；要求pending与booked均能覆盖F。令`E=max(requiredB-balanceB-badDebtA-badDebtB,0)`（实现须按安全加减顺序计算）、`m=min(F,badDebtX)`、`released=F-m`、`lossAbsorbed=min(released,E)`、`budgetReturned=released-lossAbsorbed`。`rewardsX`清零，`pendingX/bookedX`各减F，`badDebtX`减m，仅`budgetReturned`加入`availableRewardsB`。必须通过 `RewardForfeited(user, pool, forfeited=F, debtCancelled=m, lossAbsorbed, budgetReturned)` 事件同时记录三个分量；禁止把未出资奖励变预算或增加badDebt掩盖外部损失。
-
-> **注意**：正常 `withdrawB` 的 Early Exit 分支**不再调用** `_forfeitRewards`；奖励保留由用户通过 `claimB` 单独领取。仅在 `emergencyWithdrawA/B` 等紧急退出路径下，用户明确放弃奖励换取本金时才调用没收助手。
-
-> **跨池快照与 E 的计算范围（明确）**：`withdrawB` 按 §5.3.2 第 1 步**只执行 `_updateGlobalB()`，不 crank Pool A**。`_forfeitRewards` 的 `E` 基于当前链上快照计算，他池项（`totalPendingA` / `availableRewardsA` / `badDebtA`）可能未刷新，这是有意为之且偏保守：
-> * accrual 过程中 `availableRewardsX + totalPendingX` 近似守恒（差额仅为 `Ceil` 取整的若干 wei），是否 crank 不改变缺口的本质；
-> * 未 crank 的他池若存在尚未记账的 shortfall，`badDebtA` 偏小会使 `E` 偏大、`budgetReturned` 偏小——即更多没收奖励被计为吸收缺口，而不会虚增预算；
-> * 运营若需要更精确的 `E`，应在调用前由治理/keeper 先执行 `crankCatchUpPool(Pool.A)`。
-> 不得为了让 `E` 更小而让 `withdrawB` 隐式 crank A，也不得从公式中删除跨池项。
-
 ```solidity
 // 前置状态检查（显式写出，不再用"同上"；先 Emergency 后 Paused）
 require(!emergencyMode || shutdownMode, "EMERGENCY_MODE");
@@ -1055,7 +1035,7 @@ emit Withdrawn(user, Pool.B, amount, penalty, true);
 
 ```
 
-> **注意**：正常 **`withdrawA` 不产生** Early Exit 本金罚金、也不外转 TokenA 手续费；已确权奖励通过 **`claimA`** 领取。仅在 **`emergencyWithdrawA`** 等紧急路径下，未领奖励按上述统一助手核销，仅有资金支持且未吸收既有缺口的部分记入 **`availableRewardsB`**（见 §5.5）。
+> **注意**：正常 **`withdrawA` 不产生** Early Exit 本金罚金、也不外转 TokenA 手续费；已确权奖励通过 **`claimA`** 领取。**紧急退出同样不没收奖励**，奖励保留在账本，停机后可领取（v1.2 决策 #3）。
 
 #### 5.3.3 Pool B：Mature Withdraw 费率阶梯（费用留存账本）
 
@@ -1115,7 +1095,8 @@ emit Withdrawn(user,  Pool.B, amount, fee, false);
 
 ```solidity
 require(!emergencyMode || shutdownMode, "EMERGENCY_MODE");
-require(shutdownMode || !paused, "PAUSED");
+// 暂停超过 MAX_PAUSE_DURATION 后与提现一同放开
+require(shutdownMode || !paused || block.timestamp >= pausedAt + MAX_PAUSE_DURATION, "PAUSED");
 require(lastClaimTime[msg.sender] == 0 ||
     block.timestamp >= lastClaimTime[msg.sender] + CLAIM_COOLDOWN, "COOLDOWN");
 
@@ -1129,9 +1110,9 @@ require(badDebtA == 0 && badDebtB == 0, "BAD_DEBT_EXISTS"); // 任一池坏账�
 
 uint256 reward = rewardsX[msg.sender];
 require(reward > 0, "NOTHING_TO_CLAIM");
-// Shutdown 下豁免最小领取额；非 Shutdown 仍严格校验。
+// Shutdown 与暂停超时（72h）下豁免最小领取额；其他状态严格校验。
 // 存在 badDebt 时本入口已被上面的 badDebt 守卫阻断，不属于此分支。
-if (!shutdownMode) {
+if (!shutdownMode && !pauseExpired) {
     require(reward >= minClaimAmount, "BELOW_MIN_CLAIM");
 }
 
@@ -1162,14 +1143,14 @@ emit Claimed(msg.sender, paidA, paidB, block.timestamp);
 
 **`forceClaimAll()`：跨池领取 / 坏账逃生舱**
 
-> **UX 指引**：Normal健康态保留跨池足额领取，各非零池奖励须独立达到`minClaimAmount`；仅在`shutdownMode`或任一池`badDebt>0`时豁免最小额并允许部分兑付。本入口**只核销实际支付的gross，未支付债权保留**，不会默认替用户放弃余款。仍遵守首次成功领取后的共享冷却。
+> **UX 指引**：Normal健康态保留跨池足额领取，各非零池奖励须独立达到`minClaimAmount`；仅在`shutdownMode`、任一池`badDebt>0`或**暂停超过 72h**时豁免最小额并允许部分兑付。本入口**只核销实际支付的gross，未支付债权保留**，不会默认替用户放弃余款。仍遵守首次成功领取后的共享冷却。
 >
-> **健康态"全有或全无"（强制）**：`!shutdownMode && badDebtA == 0 && badDebtB == 0` 时，任一非零池奖励低于 `minClaimAmount` 都会导致整笔 `forceClaimAll` 回滚；用户应改用 `claimA` / `claimB` 分池领取。
+> **健康态"全有或全无"（强制）**：`!shutdownMode && badDebtA == 0 && badDebtB == 0 && !pauseExpired` 时，任一非零池奖励低于 `minClaimAmount` 都会导致整笔 `forceClaimAll` 回滚；用户应改用 `claimA` / `claimB` 分池领取。
 
 ```solidity
 function forceClaimAll() external nonReentrant {
     require(!emergencyMode || shutdownMode, "EMERGENCY_MODE");
-    require(shutdownMode || !paused, "PAUSED");
+    require(shutdownMode || !paused || block.timestamp >= pausedAt + MAX_PAUSE_DURATION, "PAUSED");
     require(lastClaimTime[msg.sender] == 0 ||
         block.timestamp >= lastClaimTime[msg.sender] + CLAIM_COOLDOWN, "COOLDOWN");
 
@@ -1187,7 +1168,7 @@ function forceClaimAll() external nonReentrant {
     uint256 payA;
     uint256 payB;
 
-    if (!shutdownMode && badDebtA == 0 && badDebtB == 0) {
+    if (!shutdownMode && badDebtA == 0 && badDebtB == 0 && !pauseExpired) {
         // 健康态须足额领取；不允许无坏账时默默转为部分支付。
         if (rA > 0) require(rA >= minClaimAmount, "BELOW_MIN_CLAIM_A");
         if (rB > 0) require(rB >= minClaimAmount, "BELOW_MIN_CLAIM_B");
@@ -1275,7 +1256,7 @@ emit EmergencyWithdrawn(user, Pool.A, principal, rewardsRetained, block.timestam
 | Mature Withdraw（仅 B） | TokenB | `withdrawFeeBP` / `midTermFeeBP` / 0（按持仓阶梯） | **`unclaimedFeesB`** (留存在合约，待提取) |
 
 > **业务说明：与「Pool A 无锁无费」一致的路由**
-> 正常 **`withdrawA` 不没收、不外转** 与 Pool A 相关的 TokenB 奖励；用户通过 **`claimA`** 领取 Pool A 奖励。仅在 **`emergencyWithdrawA`** 等紧急路径下，为保全本金退出，将已确权未领的TokenB奖励按§5.3.2核销，仅有支持余款回流至 **`availableRewardsB`**，与 Pool B 预算联动。
+> 正常 **`withdrawA`** 与 **`emergencyWithdrawA`** 均**不没收、不外转** Pool A 奖励；用户通过 **`claimA`** 领取（紧急状态下须待进入停机后领取）。
 
 ### 6.2 奖励注入 notifyRewardAmountX
 
@@ -1394,7 +1375,7 @@ function setMinClaimAmount(uint256 newAmount)
 | 参数 setters（§6.2 列举的 Admin setter） | ⚠≥48h | ⚠≥48h | ⚠≥48h | ⚠≥48h | ⚠≥48h |
 | 超级治理（`setUserModule` / `setAdminModule` / `setAdmin` / `setOperator` / `transferSuperAdmin`） | ⚠≥72h | ⚠≥72h | ⚠≥72h | ⚠≥72h | ⚠≥72h |
 | forceShutdownFinalize | ❌ | ❌ | ❌ | ❌ | ⚠≥48h，且满足 365 天宽限 / 1095 天旁路条件 |
-| withdraw / claim | ✅ | ❌（超72h允许，免罚金） | ❌ | ❌ | ✅，忽略paused，Pool B 免罚金/免手续费/免没收 |
+| withdraw / claim | ✅ | ❌（超 72h 允许提现与领奖；提现免罚金/手续费，领奖豁免 minClaim；compound 仍禁止） | ❌ | ❌ | ✅，忽略paused，Pool B 免罚金/免手续费/免没收 |
 | forceClaimAll | ✅，健康足额 / 坏账部分 | ❌ | ❌ | ❌ | ✅，可部分 |
 | emergencyWithdraw | ❌ | ❌ | ✅，奖励保留 | ✅，奖励保留 | ❌ |
 | crankCatchUpPool | ✅ | ✅，至冻结点 | ✅，至终态冻结点 | ✅，至终态冻结点 | ✅，至终态冻结点 |
@@ -1447,6 +1428,8 @@ if (!shutdownMode && paused()) {
 暂停冻结的是奖励时钟，恢复补偿冻结时仍存在的排期。各池的恢复规则独立判断，不能无条件把全部锚点改为真实now。`pause()` 是0h防御开关，只写本地状态，不依赖全局计提、Token余额查询或可能失败的不变量检查；暂停前尚未结算的收益仍按旧份额计提，不能因此被跳过。
 
 **暂停最长持续与超时退出（设计决策 #2）**：暂停超过 `MAX_PAUSE_DURATION`（72h）后，本金退出守卫自动放开，Pool B 提前/到期退出均免罚金/手续费。Operator 可借此免除罚金，属于已知取舍。该设计防止协议状态无限期冻结用户本金。
+
+**暂停超时后放开领奖**：超时后 `claimA` / `claimB` / `forceClaimAll` 同样放开，奖励按 `pausedAt` 结算（不会多发）；三者同时豁免 `minClaimAmount`，避免小额奖励被永久锁住。`compoundB`、`stake`、`fundRewards` 仍关闭。
 
 **再暂停冷却（设计决策 #2）**：解除暂停后 `REPAUSE_COOLDOWN`（48h）内不得再次暂停，防止 Operator 频繁切换状态。冷却期内 `pause()` 回滚 `RepauseCooldownActive(availableAt)`。
 
@@ -1583,7 +1566,7 @@ function forceShutdownFinalize() external onlyAdmin nonReentrant {
 
 > **资金优先级（强制）**：`protectedB = totalStakedB + keptA + keptB` 是绝对下限。任何情况下 `transferGross` 之后 `rewardTokenB.balanceOf(this) < protectedB` 必须整体回滚。`protocolResidualWrittenDown > 0` 只允许减记协议预算、协议手续费与已证明无人拥有的 orphan，**永不**减记本金、booked 或保留 pending。
 
-> **orphan 裁剪前提（强制）**：无剩余本金时把 `totalPendingX` 裁至 `bookedUserRewardsX` 的前提是：所有减少 `totalStakedX` 的退出路径（`withdrawA/B`、`emergencyWithdrawA/B`）都先 settle 用户奖励、再减份额。`withdrawB` 的 Early Exit 分支仅 settle 不 forfeit（奖励保留）；`emergencyWithdrawA/B` 则 settle 后 forfeit（奖励放弃）。因此 `totalStakedX == 0 ⇒ 不存在未 settle 的合法奖励债权`。任何未来新增的退出路径若违反该顺序，必须先修订本节，不得直接复用裁剪逻辑。
+> **orphan 裁剪前提（强制）**：无剩余本金时把 `totalPendingX` 裁至 `bookedUserRewardsX` 的前提是：所有减少 `totalStakedX` 的退出路径（`withdrawA/B`、`emergencyWithdrawA/B`）都先 settle 用户奖励、再减份额。`withdrawB` 的 Early Exit 分支仅 settle 不 forfeit（奖励保留）；`emergencyWithdrawA/B` 同样仅 settle 不 forfeit（奖励保留）。因此 `totalStakedX == 0 ⇒ 不存在未 settle 的合法奖励债权`，且奖励保留在 `bookedUserRewards` 不被裁剪。由回归测试 `testRegress_FinalizeKeepsBookedRewardsAfterAllEmergencyExit` 保证。任何未来新增的退出路径若违反该顺序，必须先修订本节，不得直接复用裁剪逻辑。
 
 > **TokenA 盈余（明确）**：finalize 只检查 `stakingTokenA.balanceOf(this) >= totalStakedA`，不清扫也不减记 TokenA 盈余。误转/捐赠的 TokenA 仍留在合约，只能由 48h 治理通过 `recoverToken(tokenA)` 处理；finalize 不得把 TokenA 计入 `bookResidual`。
 
@@ -1704,10 +1687,8 @@ event Claimed(address indexed user, uint256 paidA, uint256 paidB, uint256 timest
 event ForceClaimedAll(address indexed sender, uint256 payA, uint256 payB, uint256 rewardsA, uint256 rewardsB, uint256 currentTime); 
 event Compounded(address indexed user, uint256 amountA, uint256 amountB, uint256 newUserStakedB, uint256 newUnlockTimeB);
 event EmergencyWithdrawn(
-    address indexed user,Pool indexed pool, uint256 principal, uint256 rewardsForfeited,  uint256 at
+    address indexed user,Pool indexed pool, uint256 principal, uint256 rewardsRetained,  uint256 at
 );
-// RewardForfeited 事件已从生产代码移除（v1.2 设计决策 #3：紧急退出不再没收奖励）
-// event RewardForfeited(...);
 
 // ── 管理员与系统操作事件 ──────────────────────────────────────────────────
 // RewardNotified仅保留旧ABI记录；修订后的fund与schedule用独立事件，不混用旧语义。
@@ -1756,7 +1737,7 @@ event MinEarlyExitAmountBUpdated(uint256 oldEarlyExitAmount, uint256 newEarlyExi
 
 ```
 
-**事件语义修订**：`ForceClaimedAll.rewardsA/rewardsB` 表示支付后仍保留在用户rewards中的债权，**不表示已放弃**；实际支付才减少pending/booked，不因部分付款减少badDebt。零支付回滚，不发成功事件；健康Normal跨池足额领取仍逐池检查minClaim，只有坏账/Shutdown部分路径豁免该门槛。索引器、前端与ABI须随实现更新，不能沿用旧版”未付即没收”的解释。
+**事件语义修订**：`ForceClaimedAll.rewardsA/rewardsB` 表示支付后仍保留在用户rewards中的债权，**不表示已放弃**；实际支付才减少pending/booked，不因部分付款减少badDebt。零支付回滚，不发成功事件；健康Normal跨池足额领取仍逐池检查minClaim，只有坏账/Shutdown/暂停超时路径豁免该门槛。索引器、前端与ABI须随实现更新，不能沿用旧版”未付即没收”的解释。
 
 **事件时间字段约定（强制）**：所有事件的 `at` / `currentTime` 字段一律使用**真实 `block.timestamp`**。会计与奖励计算使用 `_effectiveTime()`；在 Paused / Emergency / Shutdown 下两者可能不同。监控与索引器不得把事件时间用于奖励计算，只能用于展示与审计。
 
@@ -1764,7 +1745,7 @@ event MinEarlyExitAmountBUpdated(uint256 oldEarlyExitAmount, uint256 newEarlyExi
 
 `OutboundTransfer(address token,address to,uint256 grossAmount,uint256 netReceived)`由 `_transferGross` 发出（定义于 `DualPoolRewardEngine`）并纳入调用日志索引；`UserModuleUpdated`、`AdminModuleUpdated`、`SuperAdminTransferred` 及 AccessControl 角色事件沿用/新增既有风格 ABI。**`FeesClaimed` 的完整签名仍待核对既有 ABI，定稿前不得视为冻结；至少须记录 `(address indexed recipient, uint256 amount, uint256 at)` 三项信息。** 最小提前退出额、最大转账损耗等setter也须记录新旧值，不能只改状态而无可索引记录。
 
-**`EmergencyWithdrawn` 字段说明**：`principal` 为退回的本金（A 池为 TokenA wei，B 池为 TokenB wei）；`rewardsForfeited` 字段名沿用旧 ABI，但语义改为"退出时保留的奖励"（v1.2 起不再没收），供链下监控统计。实际奖励仍保留在 `userInfo*.rewards`，停机后可领取。
+**`EmergencyWithdrawn` 字段说明**：`principal` 为退回的本金（A 池为 TokenA wei，B 池为 TokenB wei）；`rewardsRetained` 为退出时保留在账上的奖励，停机后可领取。
 
 **治理门面事件**：`FacadeDeployed` 在门面构造时一次性触发，记录 `core` / `timelockGovernance` / `timelockSuper` 三元组，供索引器建立门面身份与两个 Timelock 的绑定。`FacadeExecuted` 在门面每个 wrapper 入口触发（必须在调用 Core **之前**），记录 `selector` 与 `timelock`（即 `msg.sender`），使链下可区分 48h / 72h 来源——Core 事件中的 `msg.sender` 只是门面地址，本身无法区分锁。
 
@@ -1966,17 +1947,17 @@ error UnexpectedSenderDebit();
 | **长时间无人交互的奖励结算** | 修改份额/预算、领取、排期、偿债和finalize前按相关池完整catch-up；公开crank全状态可用。pause、enableEmergencyMode及shutdown激活只设状态/冻结点，不能要求成功计提或Token查询。 | 旧周期奖励可能被新用户分走、重复排期、跳过确权或产生非预期坏账。 |
 | **BadDebt 修复路径资金来源** | 付款人固定为调用门面immutable timelockGovernance绑定的48h Timelock，持币直接授权Core；Core验证绑定后单跳拉款按实收核销，不能任填用户或从空门面拉款。 | 坏账无法修复，`recoverToken`、预算调拨等依赖无坏账的治理操作被永久阻断。 |
 | **Shutdown 终态语义** | finalize前两池完整计提且badDebt=0；无本金才可裁pending至booked。旁路仍有本金时完整保留pending及其真实资金，清扫受账面残值与实际可支付额双限；后续orphan须待全本金退出后按同一安全条件再次finalize。 | 若前端/公告仍按“一律清扫 orphan”解释，会误导留仓用户对可领取奖励的预期。 |
-| **Emergency奖励领取的治理活性依赖** | 必须披露：Emergency关闭全部普通奖励领取；已无本金但仍有奖励的用户也不能领取或用零本金紧急退出，未放弃债权继续保留。运营须准备Admin经≥48h Timelock路径转入Shutdown后恢复按既有保护规则领取的治理流程；状态不会自动过渡。 | 若治理失联或不执行Shutdown，既有奖励可能无限期冻结；不能将Emergency宣传为用户可自主领取全部资产的模式。 |
-| **forceClaimAll 部分兑付顺序** | 健康Normal支持跨池足额领取且逐池满足minClaim；仅坏账/Shutdown允许部分并豁免minClaim，本金/费用/available隔离，A→B优先，未付债权保留，零支付回滚。不能宣传为全协议等比例赔付。 | 用户可能误以为所有用户统一等比例兑付、未付奖励已被没收，或忽略真实资金补入前仍可能无法付款。 |
+| **Emergency 期间奖励暂停领取** | 必须披露：Emergency 关闭全部普通奖励领取，已无本金但仍有奖励的用户也须等待。治理可经 ≥48h Timelock 转入 Shutdown；若治理未执行，满 `EMERGENCY_MAX_DURATION`（7 天）后**任何人**可调用 `timeoutShutdown()` 推进停机，随后按既有规则领取。 | 用户需等待最长 7 天；不能将 Emergency 宣传为可即时领取全部资产的模式。 |
+| **forceClaimAll 部分兑付顺序** | 健康 Normal 支持跨池足额领取且逐池满足 minClaim（**暂停超过 72h 时豁免 minClaim**）；仅坏账/Shutdown/暂停超时允许部分并豁免 minClaim，本金/费用/available 隔离，A→B 优先，未付债权保留，零支付回滚。不能宣传为全协议等比例赔付。 | 用户可能误以为所有用户统一等比例兑付、未付奖励已被没收，或忽略真实资金补入前仍可能无法付款。 |
 | **链下监控依赖** | 监控必须覆盖 `InvariantViolated`、`InsufficientBudget`、`BadDebtResolved*`、`OutboundTransfer`、pause/emergency/shutdown、rewardRate/availableRewards 异常。 | 异常会计状态无法被及时发现，治理响应滞后。 |
 
 ### 10.2 上线前必须调整/确认的实现项
 
 1. **全入口 catch-up 规则**
-   stake/fund/分池withdraw/取消排期结算对应池；**claimA/claimB 计提两池、settle 目标池**（跨池 badDebt 守卫要求两池都先计提，见 §5.4）；schedule/reanchor、compound、forceClaimAll、rebalance、resolve、claimFees和finalize结算两池；Emergency A回流B前结算两池，Emergency B结算B。Normal/Shutdown A退本不依赖B计提。活跃/过期均完整推进至各自min(effectiveTime,finish)，分片不足先公开crank；防御开关及shutdown激活不依赖计提，recover按完整账面保护excess（**TokenB 路径先结算两池、TokenA 路径不结算，且不设状态守卫**，见§7.6）。
+   stake/fund/分池withdraw/取消排期结算对应池；**claimA/claimB 计提两池、settle 目标池**（跨池 badDebt 守卫要求两池都先计提，见 §5.4）；schedule/reanchor、compound、forceClaimAll、rebalance、resolve、claimFees和finalize结算两池；Emergency A 退出结算 A、计提 B，Emergency B 结算 B。Normal/Shutdown A退本不依赖B计提。活跃/过期均完整推进至各自min(effectiveTime,finish)，分片不足先公开crank；防御开关及shutdown激活不依赖计提，recover按完整账面保护excess（**TokenB 路径先结算两池、TokenA 路径不结算，且不设状态守卫**，见§7.6）。
 
 2. **活跃预算不可直接搬走**
-   两池先完整结算，无badDebt；只能搬走source.available−rate×max(finish−effectiveTime,0)之外的预算。需搬走未来承诺时，≥48h治理先显式取消旧周期再调拨；调入、fund、罚金或没收回流均不自动重排。**`cancelRewardSchedule` 不在 badDebt 阻断列表中**——cancel 是"紧急止血"类操作，只改 rate/periodFinish/lastUpdateTime，不移动任何资金，坏债时应当优先可用；具体语义见 §6.2。
+   两池先完整结算，无badDebt；只能搬走source.available−rate×max(finish−effectiveTime,0)之外的预算。需搬走未来承诺时，≥48h治理先显式取消旧周期再调拨；调入、fund、罚金回流均不自动重排。**`cancelRewardSchedule` 不在 badDebt 阻断列表中**——cancel 是"紧急止血"类操作，只改 rate/periodFinish/lastUpdateTime，不移动任何资金，坏债时应当优先可用；具体语义见 §6.2。
 
 3. **FOT 出账可观测性**
    出账路径必须记录 gross 与 net，用户承担税费，但协议必须让前端和索引器能证明差额来自 Token 税费，而不是协议少付。

@@ -8,6 +8,9 @@ import {EngineHarness} from "./EngineHarness.sol";
 import {DualPoolStaking} from "../src/core/DualPoolStaking.sol";
 import {MockFOTERC20} from "./mocks/MockFOTERC20.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
+import {MockNoReturnERC20} from "./mocks/MockNoReturnERC20.sol";
+import {MockSenderFeeERC20} from "./mocks/MockSenderFeeERC20.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 contract RecoverTokenTest is BaseTest {
     function testRecoverTokenAExcessSucceeds() public {
@@ -318,6 +321,38 @@ contract RecoverTokenTest is BaseTest {
         core.recoverToken(tokenC, treasury, 10e18);
         assertEq(tokenC.balanceOf(treasury), 10e18);
         assertEq(tokenC.balanceOf(address(core)), 0);
+    }
+
+    function testRecoverTokenNoReturnValueToken() public {
+        MockNoReturnERC20 usdt = new MockNoReturnERC20();
+
+        usdt.mint(address(core), 10e18);
+
+        vm.prank(alice);
+        core.recoverToken(IERC20(address(usdt)), treasury, 10e18);
+        assertEq(usdt.balanceOf(treasury), 10e18);
+        assertEq(usdt.balanceOf(address(core)), 0);
+    }
+
+    function testRecoverTokenHighFeeTokenBypassesTransferGross() public {
+        MockFOTERC20 fot = new MockFOTERC20("HighFee", "HF", GOOD_DECIMALS);
+        fot.setFee(5000);
+        fot.mint(address(core), 10e18);
+        vm.prank(alice);
+        core.recoverToken(fot, treasury, 10e18);
+        assertEq(fot.balanceOf(treasury), 5e18);
+        assertEq(fot.balanceOf(address(core)), 0);
+    }
+
+    function testRecoverTokenSenderFeeTokenBypassesTransferGross() public {
+        MockSenderFeeERC20 sft = new MockSenderFeeERC20("SenderFee", "SF", GOOD_DECIMALS);
+        sft.setFee(100);
+        sft.mint(address(core), 20e18);
+
+        vm.prank(alice);
+        core.recoverToken(sft, treasury, 10e18);
+        assertEq(sft.balanceOf(treasury), 10e18);
+        assertEq(sft.balanceOf(address(core)), 9.9e18);
     }
 
     function testRecoverTokenRevertsWhenZeroAmount() public {

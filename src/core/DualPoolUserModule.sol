@@ -127,7 +127,7 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
     function withdrawA(uint256 amount) external onlyDelegateCall {
         if (emergencyMode && !shutdownMode) revert EmergencyStatus();
         // 暂停超过 MAX_PAUSE_DURATION 后自动放开本金退出（协议状态不得无限期冻结本金）
-        if (!shutdownMode && paused() && block.timestamp < pausedAt + MAX_PAUSE_DURATION) {
+        if (!shutdownMode && paused() && !_pauseExpired()) {
             revert PausedStatus();
         }
 
@@ -151,9 +151,8 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
 
     function withdrawB(uint256 amount) external onlyDelegateCall {
         if (emergencyMode && !shutdownMode) revert EmergencyStatus();
-        bool pauseExpired = !shutdownMode && paused() && block.timestamp >= pausedAt + MAX_PAUSE_DURATION;
         // 暂停未超时则禁止本金退出；超过 MAX_PAUSE_DURATION 后自动放开
-        if (!shutdownMode && paused() && !pauseExpired) revert PausedStatus();
+        if (!shutdownMode && paused() && !_pauseExpired()) revert PausedStatus();
 
         if (amount == 0 || amount > userInfoB[msg.sender].staked) revert InvalidAmount();
 
@@ -166,7 +165,7 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
         uint256 feeOrPenalty;
         bool isEarly = block.timestamp < unlockTimeB[msg.sender];
         // 暂停超时或停机状态下免除罚金和手续费（单调性原则）
-        bool feeExempt = shutdownMode || pauseExpired;
+        bool feeExempt = shutdownMode || _pauseExpired();
 
         if (feeExempt) {
             feeOrPenalty = 0;
@@ -237,7 +236,8 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
 
         uint256 reward = uInfo.rewards;
         if (reward == 0) revert NothingToClaim();
-        if (!shutdownMode && reward < minClaimAmount) revert BelowMinClaim();
+        // 暂停超时后与停机一致：豁免最小领奖额，避免小额奖励被永久锁住
+        if (!shutdownMode && !_pauseExpired() && reward < minClaimAmount) revert BelowMinClaim();
 
         if (pInfo.totalPending < reward) revert InsufficientPending();
         if (pInfo.bookedUserRewards < reward) revert InsufficientBooked();
@@ -264,9 +264,15 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
         _claim(Pool.B);
     }
 
+    /// @dev 暂停已超过 MAX_PAUSE_DURATION：退出类操作（提现、领奖）自动放开（PRD §7.2，决策 #2）。
+    function _pauseExpired() internal view returns (bool) {
+        return paused() && block.timestamp >= pausedAt + MAX_PAUSE_DURATION;
+    }
+
     function _requireClaimableState() internal view {
         if (emergencyMode && !shutdownMode) revert EmergencyStatus();
-        if (!shutdownMode && paused()) revert PausedStatus();
+        // 暂停未超时禁止领奖；超过 MAX_PAUSE_DURATION 后与提现一同放开（奖励按 pausedAt 结算，不会多发）
+        if (!shutdownMode && paused() && !_pauseExpired()) revert PausedStatus();
     }
 
     function _requireCooldown() internal view {
@@ -304,8 +310,10 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
         uint256 liquid = balanceB > reserved ? balanceB - reserved : 0;
 
         if (!shutdownMode && poolA.badDebt == 0 && poolB.badDebt == 0) {
-            if (rA > 0 && rA < minClaimAmount) revert BelowMinClaim();
-            if (rB > 0 && rB < minClaimAmount) revert BelowMinClaim();
+            if (!_pauseExpired()) {
+                if (rA > 0 && rA < minClaimAmount) revert BelowMinClaim();
+                if (rB > 0 && rB < minClaimAmount) revert BelowMinClaim();
+            }
             if (poolA.totalPending < rA || poolB.totalPending < rB) revert InsufficientPending();
             if (liquid < rA + rB) revert InsufficientLiquidity();
             payA = rA;

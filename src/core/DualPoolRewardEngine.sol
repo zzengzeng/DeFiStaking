@@ -77,19 +77,10 @@ abstract contract DualPoolRewardEngine is DualPoolStorageLayout, Pausable {
     event Staked(address indexed sender, Pool indexed pool, uint256 received, uint256 time);
     event Withdrawn(address indexed user, Pool indexed pool, uint256 amount, uint256 feeOrPenalty, bool isEarly);
     event EmergencyWithdrawn(
-        address indexed sender, Pool indexed pool, uint256 principal, uint256 rewardsForfeited, uint256 currentTime
+        address indexed sender, Pool indexed pool, uint256 principal, uint256 rewardsRetained, uint256 currentTime
     );
     event Claimed(address indexed user, uint256 paidA, uint256 paidB, uint256 timestamp);
     event ShutdownActivated(address indexed sender, uint256 shutdownAt, uint256 currentTime);
-
-    event RewardForfeited(
-        address indexed user,
-        Pool indexed pool,
-        uint256 forfeited,
-        uint256 debtCancelled,
-        uint256 lossAbsorbed,
-        uint256 budgetReturned
-    );
 
     event UnpausedAt(address indexed sender, uint256 frozenAt, uint256 delta, uint256 currentTime);
 

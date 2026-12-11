@@ -6,7 +6,6 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {BaseTest} from "../BaseTest.sol";
 import {MockERC20} from "../mocks/MockERC20.sol";
 import {DualPoolStaking} from "../../src/core/DualPoolStaking.sol";
-import {DualPoolStaking} from "../../src/core/DualPoolStaking.sol";
 import {DualPoolRewardEngine as E} from "../../src/core/DualPoolRewardEngine.sol";
 import {DualPoolAdminModule as AM} from "../../src/core/DualPoolAdminModule.sol";
 import {Pool, PoolInfo} from "../../src/StakeTypes.sol";
@@ -300,11 +299,7 @@ contract DeepHandler is Test {
         if (block.timestamp < core.emergencyAt() + core.EMERGENCY_MAX_DURATION()) {
             vm.warp(core.emergencyAt() + core.EMERGENCY_MAX_DURATION());
         }
-        bytes4[] memory ok = new bytes4[](3);
-        ok[0] = E.WrongState.selector;
-        ok[1] = E.AlreadyShutDown.selector;
-        ok[2] = E.EmergencyTimeoutNotReached.selector;
-        _call("timeoutShutdown", address(this), abi.encodeCall(core.timeoutShutdown, ()), ok);
+        _call("timeoutShutdown", address(this), abi.encodeCall(core.timeoutShutdown, ()), _none());
     }
 
     function finalize(uint256 s) external {

@@ -79,6 +79,69 @@ contract AuditPoCTest is BaseTest {
         assertTrue(core.paused());
     }
 
+    function testRegress_EmergencyAllowedDuringRepauseCooldown() public {
+        _stakeB(bob, 100e18);
+
+        vm.prank(ops);
+        core.pause();
+        vm.warp(block.timestamp + 24 hours);
+        vm.prank(alice);
+        core.unpause();
+
+        vm.prank(ops);
+        vm.expectRevert(
+            abi.encodeWithSelector(DualPoolStaking.RepauseCooldownActive.selector, block.timestamp + 48 hours)
+        );
+        core.pause();
+
+        vm.prank(ops);
+        core.enableEmergencyMode();
+        assertTrue(core.emergencyMode(), "emergency enabled during repause cooldown");
+        assertTrue(core.paused(), "emergency implies paused");
+        assertEq(core.emergencyAt(), block.timestamp, "emergencyAt recorded");
+        assertEq(core.terminalRewardTime(), block.timestamp, "reward clock frozen now");
+
+        vm.prank(bob);
+        core.emergencyWithdrawB();
+        assertEq(tokenB.balanceOf(bob), 100e18, "principal returned");
+    }
+
+    function testRegress_PauseExpiredWithdrawThenUnpauseWithActiveRewards() public {
+        address carol = makeAddr("carol");
+        _stakeB(bob, 100e18);
+        _stakeB(carol, 100e18);
+        _fundAndSchedule(Pool.B, 1000e18, 10 days);
+        uint256 rate = core.getPool(Pool.B).rewardRate;
+
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        vm.prank(ops);
+        core.pause();
+        uint256 frozenAt = core.pausedAt();
+        uint256 finishBefore = core.getPool(Pool.B).periodFinish;
+
+        vm.warp(vm.getBlockTimestamp() + 72 hours);
+        vm.prank(bob);
+        core.withdrawB(100e18);
+        assertEq(tokenB.balanceOf(bob), 100e18);
+        (, uint256 bobRewards,) = core.userInfoB(bob);
+        assertApproxEqAbs(bobRewards, rate * 1 days, 1e9);
+        assertEq(core.getPool(Pool.B).lastUpdateTime, frozenAt);
+
+        vm.warp(vm.getBlockTimestamp() + 1 hours);
+        vm.prank(alice);
+        core.unpause();
+        uint256 delta = vm.getBlockTimestamp() - frozenAt;
+        PoolInfo memory p = core.getPool(Pool.B);
+        assertEq(p.periodFinish, finishBefore + delta);
+        assertEq(p.lastUpdateTime, vm.getBlockTimestamp());
+
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        vm.prank(carol);
+        core.withdrawB(1e18);
+        (, uint256 carolRewards,) = core.userInfoB(carol);
+        assertApproxEqAbs(carolRewards, rate * 1 days + rate * 1 days, 1e9);
+    }
+
     /// #3) Emergency mode no longer forfeits rewards.
     ///     - emergencyWithdraw preserves rewards (user can claim after timeoutShutdown → shutdown).
     ///     - timeoutShutdown lets anyone push to shutdown after 7 days.
@@ -122,6 +185,57 @@ contract AuditPoCTest is BaseTest {
         vm.stopPrank();
 
         assertApproxEqAbs(tokenB.balanceOf(treasury), 500e18, 1e6, "treasury only gets unspent budget");
+    }
+
+    function testRegress_FinalizeKeepsBookedRewardsAfterAllEmergencyExit() public {
+        address carol = makeAddr("carol");
+        _stakeA(bob, 100e18);
+        _stakeB(carol, 100e18);
+        _fundAndSchedule(Pool.A, 1000e18, 10 days);
+        _fundAndSchedule(Pool.B, 1000e18, 10 days);
+
+        vm.warp(block.timestamp + 4 days);
+        vm.prank(ops);
+        core.enableEmergencyMode();
+
+        vm.prank(bob);
+        core.emergencyWithdrawA();
+        vm.prank(carol);
+        core.emergencyWithdrawB();
+        assertEq(core.getPool(Pool.A).totalStaked, 0);
+        assertEq(core.getPool(Pool.B).totalStaked, 0);
+
+        (, uint256 bobRewards,) = core.userInfoA(bob);
+        (, uint256 carolRewards,) = core.userInfoB(carol);
+        assertApproxEqAbs(bobRewards, 400e18, 1e9, "bob booked ~400");
+        assertApproxEqAbs(carolRewards, 400e18, 1e9, "carol booked ~400");
+
+        vm.warp(block.timestamp + 7 days);
+        core.timeoutShutdown();
+        vm.prank(alice);
+        core.setFeeRecipient(treasury);
+        vm.warp(block.timestamp + 365 days);
+        vm.prank(alice);
+        core.forceShutdownFinalize();
+
+        PoolInfo memory pA = core.getPool(Pool.A);
+        PoolInfo memory pB = core.getPool(Pool.B);
+        assertEq(pA.bookedUserRewards, bobRewards, "A booked kept");
+        assertEq(pA.totalPending, bobRewards, "A pending trimmed only to booked");
+        assertEq(pB.bookedUserRewards, carolRewards, "B booked kept");
+        assertEq(pB.totalPending, carolRewards, "B pending trimmed only to booked");
+
+        assertApproxEqAbs(tokenB.balanceOf(treasury), 1200e18, 1e9, "treasury got unspent budgets only");
+
+        vm.prank(bob);
+        core.claimA();
+        vm.prank(carol);
+        core.claimB();
+        assertEq(tokenB.balanceOf(bob), bobRewards, "bob claimed full A rewards");
+        assertEq(tokenB.balanceOf(carol), 100e18 + carolRewards, "carol: principal + full B rewards");
+
+        assertEq(core.getPool(Pool.A).bookedUserRewards, 0);
+        assertEq(core.getPool(Pool.B).bookedUserRewards, 0);
     }
 
     /// #3) timeoutShutdown edge cases
@@ -170,6 +284,38 @@ contract AuditPoCTest is BaseTest {
         // Full principal returned (no penalty despite being in lock period)
         assertEq(tokenB.balanceOf(bob), 100e18, "pause-expired early exit is fee-exempt");
         assertEq(core.unclaimedFeesB(), 0, "no fees charged");
+    }
+
+    /// #2) Pause-expired claims are open and exempt minClaimAmount.
+    ///     Before 72h: PausedStatus. At 72h: claim succeeds even though rewards < minClaimAmount.
+    function testRegress_PauseExpiredClaimExemptsMinClaim() public {
+        _stakeA(bob, 100e18);
+        _fundAndSchedule(Pool.A, 1_000e6, 10 days); // tiny budget so rewards < minClaim
+
+        vm.warp(block.timestamp + 1 days);
+        vm.prank(alice);
+        core.setMinClaimAmount(1e17); // MAX_MIN_CLAIM_AMOUNT
+
+        vm.prank(ops);
+        core.pause();
+
+        // Before timeout: paused blocks claim
+        vm.prank(bob);
+        vm.expectRevert(DualPoolRewardEngine.PausedStatus.selector);
+        core.claimA();
+
+        // After 72h: claim succeeds despite rewards < minClaimAmount
+        vm.warp(block.timestamp + 72 hours);
+        PoolInfo memory p = core.getPool(Pool.A);
+        assertGt(p.rewardRate, 0);
+        assertLt(p.rewardRate * 1 days, core.minClaimAmount(), "reward is below minClaim");
+
+        vm.prank(bob);
+        core.claimA();
+
+        (, uint256 rewardsAfter,) = core.userInfoA(bob);
+        assertEq(rewardsAfter, 0, "claim paid out after pause timeout");
+        assertGt(tokenB.balanceOf(bob), 0, "rewards received");
     }
 
     /// #4) Shutdown exempts early-exit penalty (monotonicity principle per §7.4).
