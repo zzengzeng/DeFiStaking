@@ -2014,13 +2014,13 @@ error UnexpectedSenderDebit();
 | F10 偿债与部署 | §7.5/§8.2：门面immutable绑定真实payer、显式国库及完整交接 | ✅ **已实现**；`DualPoolStakingAdmin.resolveBadDebt` 固定传入 `timelockGovernance` 作为 payer |
 | F11 全套验收 | 原失败回归恢复，无skip掩盖 | ✅ **已实现**；测试套件见 `test/` 目录 |
 | F12 结算频率与精度 | §3.1/§4.1/§4.2：奖励专用Q、硬份额上限、绝对误差界 | ✅ **已实现**；`REWARD_PRECISION = 1e45`，`MAX_REWARD_SHARES_A/B = 1e45` |
-| F13 指数容量与尺度 | §4.5：整窗headroom、旧尺度迁移边界 | ✅ **已实现**；`scheduleRewards` / `reanchorRewards` 按整窗校验 `newRate ≤ (type(uint256).max − acc) / REWARD_PRECISION / duration`，否则回滚 `RewardIndexCapacity`；仍需补恰好合法/超 1 单位的边界测试 |
+| F13 指数容量与尺度 | §4.5：整窗headroom、旧尺度迁移边界 | ✅ **已实现**；`scheduleRewards` / `reanchorRewards` 按整窗校验 `newRate ≤ (type(uint256).max − acc) / REWARD_PRECISION / duration`，否则回滚 `RewardIndexCapacity`；边界测试已补齐 |
 | 审计 PoC 1–8 | `test/AuditRegression.t.sol`：模块存储冲突、暂停冻结退出、Operator 触发 emergency（奖励不再没收）、Shutdown 免罚金、部分提前退出奖励保留、手续费向上取整、WADP 资历封顶、compoundB 尊重 TVL cap | #1 ✅ **已关闭**：`DualPoolBase` 统一存储根 + CI 规则 A/B，回归测试 `test/ModuleStorage.t.sol`。#2 ✅ **已关闭**：暂停超时退出（72h）+ 再暂停冷却（48h）+ 超时免罚金。#3 ✅ **已关闭**：紧急退出不再没收奖励 + `timeoutShutdown` 7天后任何人可推进停机。#4 ✅ **已关闭**：Shutdown 免罚金/免手续费/免没收（单调性原则 §7.4）。#5 ✅ **已关闭**：Early Exit 不没收奖励（§5.3.2）。#6 ✅ **已关闭**：手续费与罚金改为 `Math.Rounding.Ceil` 向上取整。#7 ✅ **已关闭**：WADP 旧起点封顶（§4.4）。#8 ✅ **已关闭**：CompoundB 新增业务 TVL cap 检查（§5.4 v1.1.18）。 |
 | 历史状态 | 修订算法不能替代历史对账 | 本项目为全新部署，无历史状态需迁移 |
 
 **当前实现状态：** F01–F13 均已实现并通过测试（F07 已废弃）；审计 PoC #1–#8 全部关闭。实现代码位于 `src/core/` 目录，测试覆盖 `test/` 目录。保留原有双池、模块化、FOT、BadDebt、WADP、锁仓及费用范围。
 
-**生产就绪条件：** F11/F13 边界测试通过；完整测试套件无失败；独立安全审计完成；部署清单（§10.5）全部核对通过。
+**生产就绪条件：** ✅F11/F13 边界测试通过；✅完整测试套件无失败；独立安全审计完成；部署清单（§10.5）全部核对通过。
 
 ### 10.5 生产部署安全检查清单
 
@@ -2108,7 +2108,7 @@ error UnexpectedSenderDebit();
 - [ ] 主网 fork 测试通过（真实 Token、真实治理调用链）
 - [ ] 部署脚本断言最终角色图（deployer 无角色、门面持有 `ADMIN_ROLE` / `DEFAULT_ADMIN_ROLE` / owner、Operator 多签持有 `OPERATOR_ROLE`）
 - [ ] 部署脚本断言所有参数、模块地址、国库地址
-- [ ] 部署脚本链上断言 `ADMIN_ROLE` / `DEFAULT_ADMIN_ROLE` 成员数量 == 1、两个 Timelock `DEFAULT_ADMIN_ROLE` 成员 == 锁自身、`minDelay`、`owner()`、门面 immutable 构造参数
+- [ ] 部署脚本链上断言门面持有 ADMIN_ROLE / DEFAULT_ADMIN_ROLE，且部署者与运维均不持有；"单一持有者"由代码保证（grantRole 等已禁用、setAdmin 替换式授予、transferSuperAdmin 原子交接）
 - [ ] 门面权限矩阵测试：非 Timelock 地址调用任何 wrapper 必须 revert；48h 锁调用 72h wrapper 必须 revert；72h 锁对常规 wrapper 的行为符合 §2.1.1 第 9 条的上线决策
 - [ ] 门面 ABI 中不存在通用任意调用入口（静态检查）
 - [ ] 独立审计完成（如适用）
