@@ -1147,7 +1147,7 @@ emit Claimed(msg.sender, paidA, paidB, block.timestamp);
 
 **`forceClaimAll()`：跨池领取 / 坏账逃生舱**
 
-> **UX 指引**：Normal健康态保留跨池足额领取，各非零池奖励须独立达到`minClaimAmount`；仅在`shutdownMode`、任一池`badDebt>0`或**暂停超过 72h**时豁免最小额并允许部分兑付。本入口**只核销实际支付的gross，未支付债权保留**，不会默认替用户放弃余款。仍遵守首次成功领取后的共享冷却。
+> **UX 指引**：Normal健康态保留跨池足额领取，各非零池奖励须独立达到`minClaimAmount`；仅在`shutdownMode`或任一池`badDebt>0`时豁免最小额并允许部分兑付；**暂停超过 72h 仅豁免最小额，仍为足额支付**。本入口**只核销实际支付的gross，未支付债权保留**，不会默认替用户放弃余款。仍遵守首次成功领取后的共享冷却。
 >
 > **健康态"全有或全无"（强制）**：`!shutdownMode && badDebtA == 0 && badDebtB == 0 && !pauseExpired` 时，任一非零池奖励低于 `minClaimAmount` 都会导致整笔 `forceClaimAll` 回滚；用户应改用 `claimA` / `claimB` 分池领取。
 
@@ -1172,10 +1172,12 @@ function forceClaimAll() external nonReentrant {
     uint256 payA;
     uint256 payB;
 
-    if (!shutdownMode && badDebtA == 0 && badDebtB == 0 && !pauseExpired) {
-        // 健康态须足额领取；不允许无坏账时默默转为部分支付。
-        if (rA > 0) require(rA >= minClaimAmount, "BELOW_MIN_CLAIM_A");
-        if (rB > 0) require(rB >= minClaimAmount, "BELOW_MIN_CLAIM_B");
+    if (!shutdownMode && badDebtA == 0 && badDebtB == 0) {
+        // 健康态（含暂停超时）须足额领取；暂停超时仅豁免 minClaim，不改为部分支付。
+        if (!pauseExpired) {
+            if (rA > 0) require(rA >= minClaimAmount, "BELOW_MIN_CLAIM_A");
+            if (rB > 0) require(rB >= minClaimAmount, "BELOW_MIN_CLAIM_B");
+        }
         require(totalPendingA >= rA && totalPendingB >= rB, "INSUFFICIENT_PENDING");
         require(liquid >= rA + rB, "INSUFFICIENT_LIQUIDITY");
         payA = rA; payB = rB;
@@ -1256,8 +1258,10 @@ emit EmergencyWithdrawn(user, Pool.A, principal, rewardsRetained, block.timestam
 | --- | --- | --- | --- |
 | WithdrawA（正常） | TokenA | **0**（无锁、无本金费） | 本金全额转回用户；**无** `penaltyFeeBP` / `withdrawFeeBP` 分支 |
 | WithdrawB (Early Exit 本金罚金) | TokenB | `penaltyFeeBP` | **`availableRewardsB`** (留在合约)；**奖励保留**，由 `claimB` 单独兑付 |
-| EmergencyWithdrawA/B | TokenB（已确权未领奖励部分） | 按§5.5统一核销 | 先抵对应badDebt、再吸收既存物理缺口，仅有支持余款记入 **`availableRewardsB`** |
+| EmergencyWithdrawA/B | TokenB | **0** | 本金全额转回；**奖励保留**，不核销、不回流预算；停机后按正常路径领取（v1.2 决策 #3） |
 | Mature Withdraw（仅 B） | TokenB | `withdrawFeeBP` / `midTermFeeBP` / 0（按持仓阶梯） | **`unclaimedFeesB`** (留存在合约，待提取) |
+
+> **费用豁免**：Shutdown 与暂停超时（>72h）下，WithdrawB 的 Early Exit 罚金与到期手续费均为 0，不产生上述预算/手续费流向。
 
 > **业务说明：与「Pool A 无锁无费」一致的路由**
 > 正常 **`withdrawA`** 与 **`emergencyWithdrawA`** 均**不没收、不外转** Pool A 奖励；用户通过 **`claimA`** 领取（紧急状态下须待进入停机后领取）。
@@ -1383,7 +1387,7 @@ function setMinClaimAmount(uint256 newAmount)
 | forceClaimAll | ✅，健康足额 / 坏账部分 | ❌ | ❌ | ❌ | ✅，可部分 |
 | emergencyWithdraw | ❌ | ❌ | ✅，奖励保留 | ✅，奖励保留 | ❌ |
 | crankCatchUpPool | ✅ | ✅，至冻结点 | ✅，至终态冻结点 | ✅，至终态冻结点 | ✅，至终态冻结点 |
-| pause | ✅ | ❌ | ✅，不改终态冻结点 | ❌ | ❌ |
+| pause | ✅ | ❌ | ❌（Emergency 已隐含暂停） | ❌ | ❌ |
 | unpause | ❌ | ⚠≥48h且冷却完成 | ❌ | ❌ | ❌ |
 | enableEmergencyMode | ✅ | ✅ | ❌ | ❌ | ❌ |
 | shutdown | ❌ | ❌ | ⚠≥48h | ⚠≥48h | ❌ |
@@ -1485,7 +1489,7 @@ function _restorePoolClock(PoolInfo storage pool, uint256 frozenAt, uint256 delt
 * **激活**：Operator权限，0h延迟立即生效（`enableEmergencyMode`）。**不可撤销**；激活前先从本地状态取 `cutoff = paused ? pausedAt : block.timestamp`，再写 `emergencyMode = true`、`terminalRewardTime = cutoff`、`emergencyAt = block.timestamp`。若当前已暂停，保持原 `pausedAt` 不变；若当前未暂停，同步将 `pausedAt` 设为 `block.timestamp` 以保证状态可观测一致性（Emergency 路径的 `effectiveTime` 仍走 `terminalRewardTime`，此处仅为监控与可读性）。不依赖全局计提、Token余额查询或覆盖断言，已有账目/物理缺口不能阻止这个防御开关。
 * **奖励停止**：自激活起永久停止冻结点之后的新增排放、普通注资和排期；激活不改变用户份额。此前未结算区间仍须完整计提到 `min(terminalRewardTime, periodFinishX)`，再结算用户、减本金。不能先减份额再把旧收益分给剩余用户。公开crank在所有状态下可推进到各自有效上限。
 * **退出**：`emergencyWithdrawA/B` 使用 `require(emergencyMode && !shutdownMode)`，完全无视暂停；免锁、免协议费，**奖励保留在账本**（v1.2 设计决策 #3）。A紧急退出前须先完成两池旧区间计提；B紧急退出结算B。奖励账目缺口不应通过普通B不变量阻断已经满足本金保护的紧急返本，但不豁免本金足额覆盖、FOT检查及用户账本正确性。**注意**：Emergency 已免本金罚金；按单调性原则，后续的 Shutdown 必须同样宽松或更宽松（见 §7.4）。
-* **超时停机（设计决策 #3）**：紧急模式满 `EMERGENCY_MAX_DURATION`（7天）后，任何人可调用 `timeoutShutdown()` 推进到停机状态。该入口不依赖治理活性，解决"治理不执行时奖励可能无限期冻结"的问题。未满 7 天时回滚 `EmergencyTimeoutNotReached(availableAt)`。
+* **超时停机（设计决策 #3）**：紧急模式满 `EMERGENCY_MAX_DURATION`（7天）后，任何人可调用 `timeoutShutdown()` 推进到停机状态。该入口不依赖治理活性，解决"治理不执行时奖励可能无限期冻结"的问题。未满 7 天时回滚 `EmergencyTimeoutNotReached(availableAt)`。`timeoutShutdown` 复用 `ShutdownActivated` 事件，`sender` 为实际触发者（任意地址）。
 * **边界**：资产行为或历史账本损坏而无法完成计提/结算时，须另行修复或迁移，不承诺任意异常状态下无条件退出。A普通/Shutdown退本的独立性按§5.3执行；Emergency A仍有上述跨池计提依赖。
 * **治理**：仅开放紧急退出、crank、真实偿债、必要维护及延迟Shutdown等明确路径；治理模块仍属升级信任边界，不能宣称单向开关消除了所有治理风险。
 * **既有奖励冻结与治理活性**：Emergency期间，`claimA` / `claimB` / `forceClaimAll`均不可用；已在Normal全退本金、但仍保留奖励的用户也受此限制，零本金不能调用紧急退出。未实际领取的已记账奖励继续保留在 `rewards` / `booked` 并由 `pending` 预留；尚未settle的合法债权仍由完整pending覆盖，不因冻结而核销。领取恢复可通过：① Admin经≥48h Timelock路径激活Shutdown；② 任何人调用 `timeoutShutdown()`（满7天后）。
@@ -2011,10 +2015,10 @@ error UnexpectedSenderDebit();
 | F11 全套验收 | 原失败回归恢复，无skip掩盖 | ✅ **已实现**；测试套件见 `test/` 目录 |
 | F12 结算频率与精度 | §3.1/§4.1/§4.2：奖励专用Q、硬份额上限、绝对误差界 | ✅ **已实现**；`REWARD_PRECISION = 1e45`，`MAX_REWARD_SHARES_A/B = 1e45` |
 | F13 指数容量与尺度 | §4.5：整窗headroom、旧尺度迁移边界 | ✅ **已实现**；`scheduleRewards` / `reanchorRewards` 按整窗校验 `newRate ≤ (type(uint256).max − acc) / REWARD_PRECISION / duration`，否则回滚 `RewardIndexCapacity`；仍需补恰好合法/超 1 单位的边界测试 |
-| 审计 PoC 1–8 | `test/AuditPoC.t.sol`：模块存储冲突、暂停冻结退出、Operator 触发 emergency 没收奖励、Shutdown 免罚金、部分提前退出奖励保留、手续费向上取整、WADP 资历封顶、compoundB 尊重 TVL cap | #1 ✅ **已关闭**：`DualPoolBase` 统一存储根 + CI 规则 A/B，回归测试 `test/ModuleStorage.t.sol`。#2 ✅ **已关闭**：暂停超时退出（72h）+ 再暂停冷却（48h）+ 超时免罚金。#3 ✅ **已关闭**：紧急退出不再没收奖励 + `timeoutShutdown` 7天后任何人可推进停机。#4 ✅ **已关闭**：Shutdown 免罚金/免手续费/免没收（单调性原则 §7.4）。#5 ✅ **已关闭**：Early Exit 不没收奖励（§5.3.2）。#6 ✅ **已关闭**：手续费与罚金改为 `Math.Rounding.Ceil` 向上取整。#7 ✅ **已关闭**：WADP 旧起点封顶（§4.4）。#8 ✅ **已关闭**：CompoundB 新增业务 TVL cap 检查（§5.4 v1.1.18）。 |
+| 审计 PoC 1–8 | `test/AuditRegression.t.sol`：模块存储冲突、暂停冻结退出、Operator 触发 emergency（奖励不再没收）、Shutdown 免罚金、部分提前退出奖励保留、手续费向上取整、WADP 资历封顶、compoundB 尊重 TVL cap | #1 ✅ **已关闭**：`DualPoolBase` 统一存储根 + CI 规则 A/B，回归测试 `test/ModuleStorage.t.sol`。#2 ✅ **已关闭**：暂停超时退出（72h）+ 再暂停冷却（48h）+ 超时免罚金。#3 ✅ **已关闭**：紧急退出不再没收奖励 + `timeoutShutdown` 7天后任何人可推进停机。#4 ✅ **已关闭**：Shutdown 免罚金/免手续费/免没收（单调性原则 §7.4）。#5 ✅ **已关闭**：Early Exit 不没收奖励（§5.3.2）。#6 ✅ **已关闭**：手续费与罚金改为 `Math.Rounding.Ceil` 向上取整。#7 ✅ **已关闭**：WADP 旧起点封顶（§4.4）。#8 ✅ **已关闭**：CompoundB 新增业务 TVL cap 检查（§5.4 v1.1.18）。 |
 | 历史状态 | 修订算法不能替代历史对账 | 本项目为全新部署，无历史状态需迁移 |
 
-**当前实现状态：** 核心功能（F01-F10）已实现并通过单元测试；F01–F13 均已实现并通过测试（F07 已废弃）；审计 PoC #1–#8 全部关闭。实现代码位于 `src/core/` 目录，测试覆盖 `test/` 目录。保留原有双池、模块化、FOT、BadDebt、WADP、锁仓及费用范围。
+**当前实现状态：** F01–F13 均已实现并通过测试（F07 已废弃）；审计 PoC #1–#8 全部关闭。实现代码位于 `src/core/` 目录，测试覆盖 `test/` 目录。保留原有双池、模块化、FOT、BadDebt、WADP、锁仓及费用范围。
 
 **生产就绪条件：** F11/F13 边界测试通过；完整测试套件无失败；独立安全审计完成；部署清单（§10.5）全部核对通过。
 
