@@ -17,7 +17,16 @@ import { anvilDevWallet } from "./devWallet";
 const chainName = process.env.NEXT_PUBLIC_CHAIN ?? "local";
 export const targetChain = chainName === "sepolia" ? sepolia : anvil;
 
-const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL || targetChain.rpcUrls.default.http[0];
+const rpcUrl =
+  process.env.NEXT_PUBLIC_RPC_URL || targetChain.rpcUrls.default.http[0];
+
+/**
+ * 读取历史日志（eth_getLogs）用的 RPC，可与主 RPC 分开。
+ * 很多免费 RPC 对 eth_getLogs 的区块范围限制很严（例如 Alchemy 免费版只允许约 10 个区块），
+ * 「我的仓位」「治理」页需要从部署区块一路查到最新，所以单独配一个范围宽松的节点。
+ * 未配置时沿用主 RPC。真实项目通常用 The Graph / 自建索引替代这一步。
+ */
+export const logsRpcUrl = process.env.NEXT_PUBLIC_LOGS_RPC_URL || rpcUrl;
 
 // WalletConnect 需要在 cloud.reown.com 申请 projectId；没有配置时只启用浏览器插件钱包。
 const projectId = process.env.NEXT_PUBLIC_WC_PROJECT_ID ?? "";
@@ -30,7 +39,9 @@ const connectors = connectorsForWallets(
         ? [metaMaskWallet, rabbyWallet, coinbaseWallet, walletConnectWallet]
         : [injectedWallet, rabbyWallet, coinbaseWallet],
     },
-    ...(targetChain.id === anvil.id ? [{ groupName: "本地开发", wallets: [anvilDevWallet] }] : []),
+    ...(targetChain.id === anvil.id
+      ? [{ groupName: "本地开发", wallets: [anvilDevWallet] }]
+      : []),
   ],
   { appName: "DualPool Staking", projectId: projectId || "local-dev" },
 );

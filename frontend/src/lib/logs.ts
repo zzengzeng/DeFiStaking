@@ -8,6 +8,24 @@ export const START_BLOCK = BigInt(process.env.NEXT_PUBLIC_START_BLOCK || "0");
 const INITIAL_CHUNK = BigInt(process.env.NEXT_PUBLIC_LOG_CHUNK || "50000");
 const MIN_CHUNK = 500n;
 
+/** 拆到最小段仍失败：基本可以确定是 RPC 对 eth_getLogs 的范围限制太严。 */
+export class LogRangeError extends Error {
+  constructor(cause: unknown) {
+    super(
+      "当前 RPC 不支持按区块范围查询历史日志（常见于免费套餐）。请在 .env.local 设置 NEXT_PUBLIC_LOGS_RPC_URL 为一个支持较大范围 eth_getLogs 的节点。",
+      { cause },
+    );
+    this.name = "LogRangeError";
+  }
+}
+
+/** 日志查询的 react-query 选项：失败不重试、不再轮询，避免请求风暴。 */
+export const logQueryOptions = {
+  retry: false,
+  refetchInterval: (q: { state: { status: string } }) =>
+    q.state.status === "error" ? false : 15_000,
+} as const;
+
 async function scanRange<T>(
   fetch: (from: bigint, to: bigint) => Promise<T[]>,
   from: bigint,
@@ -17,7 +35,7 @@ async function scanRange<T>(
     return await fetch(from, to);
   } catch (err) {
     // 多数 RPC 的报错是"范围太大 / 结果太多"：对半拆分
-    if (to - from < MIN_CHUNK) throw err;
+    if (to - from < MIN_CHUNK) throw new LogRangeError(err);
     const mid = from + (to - from) / 2n;
     const [l, r] = await Promise.all([
       scanRange(fetch, from, mid),

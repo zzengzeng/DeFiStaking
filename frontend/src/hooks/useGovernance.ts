@@ -9,10 +9,11 @@ import {
   type PublicClient,
   zeroHash,
 } from "viem";
-import { usePublicClient, useReadContracts } from "wagmi";
+import { useReadContracts } from "wagmi";
+import { logsClient } from "@/lib/logsClient";
 import { facadeAbi, timelockAbi } from "@/abi/governance";
 import { core } from "@/config/contracts";
-import { blockTimes, scanLogs, START_BLOCK } from "@/lib/logs";
+import { blockTimes, logQueryOptions, scanLogs, START_BLOCK } from "@/lib/logs";
 
 /**
  * 治理数据：Facade、两个时间锁的地址和延迟，以及时间锁上的全部提案。
@@ -186,7 +187,7 @@ async function fetchProposals(
 
 /** 全部提案。状态里的 ready 由调用方用链上时间判断（倒计时需要每秒更新）。 */
 export function useProposals(info?: GovernanceInfo) {
-  const client = usePublicClient();
+  const client = logsClient;
   return useQuery({
     queryKey: [
       "proposals",
@@ -195,7 +196,7 @@ export function useProposals(info?: GovernanceInfo) {
     ],
     queryFn: () => fetchProposals(client!, info!.timelocks),
     enabled: !!client && !!info,
-    refetchInterval: 15_000,
+    ...logQueryOptions,
     placeholderData: (prev) => prev,
   });
 }

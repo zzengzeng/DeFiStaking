@@ -2,10 +2,11 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { Address, Hash, PublicClient } from "viem";
-import { useAccount, usePublicClient } from "wagmi";
+import { useAccount } from "wagmi";
+import { logsClient } from "@/lib/logsClient";
 import { dualPoolAbi } from "@/abi/dualPool";
 import { coreAddress } from "@/config/contracts";
-import { blockTimes, scanLogs, START_BLOCK } from "@/lib/logs";
+import { blockTimes, logQueryOptions, scanLogs, START_BLOCK } from "@/lib/logs";
 
 /**
  * 用户的链上操作记录：直接读取合约事件（eth_getLogs），不依赖后端或 The Graph。
@@ -56,7 +57,12 @@ type DecodedLog = {
   logIndex: number | null;
 };
 
-async function getEvents(client: PublicClient, user: Address, eventName: EventName, latest: bigint) {
+async function getEvents(
+  client: PublicClient,
+  user: Address,
+  eventName: EventName,
+  latest: bigint,
+) {
   return scanLogs(
     async (fromBlock, toBlock) =>
       (await client.getContractEvents({
@@ -180,12 +186,12 @@ async function fetchHistory(
 
 export function useHistory() {
   const { address } = useAccount();
-  const client = usePublicClient();
+  const client = logsClient;
   return useQuery({
     queryKey: ["history", coreAddress, address, START_BLOCK.toString()],
     queryFn: () => fetchHistory(client!, address!),
     enabled: !!client && !!address && !!coreAddress,
-    refetchInterval: 15_000,
+    ...logQueryOptions,
     placeholderData: (prev) => prev,
   });
 }

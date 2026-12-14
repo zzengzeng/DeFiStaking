@@ -39,7 +39,7 @@ npm run dev
 
 ## 环境变量
 
-见 `.env.local.example`。部署到测试网时设置 `NEXT_PUBLIC_CHAIN=sepolia`、RPC、Core 地址、`NEXT_PUBLIC_START_BLOCK`（取 `deployments/11155111.json` 里的 startBlock）和 WalletConnect projectId。
+见 `.env.local.example`。部署到测试网时设置 `NEXT_PUBLIC_CHAIN=sepolia`、RPC、Core 地址、`NEXT_PUBLIC_START_BLOCK`（取 `deployments/11155111.json` 里的 startBlock）、`NEXT_PUBLIC_LOGS_RPC_URL`（主 RPC 若是 Alchemy 免费版则必填）和 WalletConnect projectId。
 
 ## 页面
 
