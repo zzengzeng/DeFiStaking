@@ -48,6 +48,43 @@ contract DeployDualPool is Script {
 
         verify(d, c, deployer);
         _log(d);
+        _save(d,c,deployer);
+    }
+
+    function deploy(Config memory c, address deployer) public returns (Deployed memory d) {
+        address[] memory govProposers = new address[](1);
+        govProposers[0] = c.govProposer;
+
+        address[] memory superProposers = new address[](1);
+        superProposers[0] = c.superProposer;
+
+        address[] memory executors = new address[](1);
+        executors[0] = address(0);
+
+        d.timelockGov = new TimelockController(48 hours, govProposers, executors, address(0));
+        d.timelockSuper = new TimelockController(72 hours, superProposers, executors, address(0));
+
+        d.adminModule = new DualPoolAdminModule();
+        d.userModule = new DualPoolUserModule();
+
+        d.core = new DualPoolStaking(c.tokenA, c.tokenB, c.rewardRateCapSupply, c.unpauseCooldown);
+
+        d.facade = new DualPoolStakingAdmin(address(d.core), address(d.timelockGov), address(d.timelockSuper));
+
+        d.core.setAdminModule(address(d.adminModule));
+        d.core.setUserModule(address(d.userModule));
+
+        d.core.setAdmin(deployer, true);
+        d.core.setFeeRecipient(c.treasury);
+        d.core.setMaxTVLCap(Pool.A, c.maxTVLCapA);
+        d.core.setMaxTVLCap(Pool.B, c.maxTVLCapB);
+        d.core.setMinStakeAmount(Pool.A, c.minStakeA);
+        d.core.setMinStakeAmount(Pool.B, c.minStakeB);
+        d.core.setMinClaimAmount(c.minClaim);
+
+        d.core.setOperator(c.operator, true);
+        d.core.setAdmin(address(d.facade), true);
+        d.core.transferSuperAdmin(address(d.facade));
     }
 
     function verify(Deployed memory d, Config memory c, address deployer) public view {
@@ -86,7 +123,7 @@ contract DeployDualPool is Script {
         _verifyTimelock(d.timelockSuper, 72 hours, c.superProposer, deployer);
     }
 
-    function _verifyTimelock(TimelockController tl, uint256 delay, address proposer, address deployer) public view {
+    function _verifyTimelock(TimelockController tl, uint256 delay, address proposer, address deployer) internal view {
         bytes32 DEFAULT_ADMIN = tl.DEFAULT_ADMIN_ROLE();
         require(tl.getMinDelay() >= delay, "timelock delay too short");
         require(tl.hasRole(DEFAULT_ADMIN, address(tl)), "timelock not self-administered");
@@ -138,39 +175,26 @@ contract DeployDualPool is Script {
         }
     }
 
-    function deploy(Config memory c, address deployer) public returns (Deployed memory d) {
-        address[] memory govProposers = new address[](1);
-        govProposers[0] = c.govProposer;
+    function _save(Deployed memory d, Config memory c, address deployer) internal {
+        if (block.chainid == 31337) return;
 
-        address[] memory superProposers = new address[](1);
-        superProposers[0] = c.superProposer;
+        string memory k = "deployment";
+        vm.serializeUint(k, "chainId", block.chainid);
+        vm.serializeUint(k, "startBlock", block.number); // 前端/索引器从这个区块开始查事件
+        vm.serializeUint(k, "timestamp", block.timestamp);
+        vm.serializeAddress(k, "deployer", deployer);
+        vm.serializeAddress(k, "tokenA", c.tokenA);
+        vm.serializeAddress(k, "tokenB", c.tokenB);
+        vm.serializeAddress(k, "timelockGovernance", address(d.timelockGov));
+        vm.serializeAddress(k, "timelockSuper", address(d.timelockSuper));
+        vm.serializeAddress(k, "adminModule", address(d.adminModule));
+        vm.serializeAddress(k, "userModule", address(d.userModule));
+        vm.serializeAddress(k, "facade", address(d.facade));
+        string memory json = vm.serializeAddress(k, "core", address(d.core));
 
-        address[] memory executors = new address[](1);
-        executors[0] = address(0);
-
-        d.timelockGov = new TimelockController(48 hours, govProposers, executors, address(0));
-        d.timelockSuper = new TimelockController(72 hours, superProposers, executors, address(0));
-
-        d.adminModule = new DualPoolAdminModule();
-        d.userModule = new DualPoolUserModule();
-
-        d.core = new DualPoolStaking(c.tokenA, c.tokenB, c.rewardRateCapSupply, c.unpauseCooldown);
-
-        d.facade = new DualPoolStakingAdmin(address(d.core), address(d.timelockGov), address(d.timelockSuper));
-
-        d.core.setAdminModule(address(d.adminModule));
-        d.core.setUserModule(address(d.userModule));
-
-        d.core.setAdmin(deployer, true);
-        d.core.setFeeRecipient(c.treasury);
-        d.core.setMaxTVLCap(Pool.A, c.maxTVLCapA);
-        d.core.setMaxTVLCap(Pool.B, c.maxTVLCapB);
-        d.core.setMinStakeAmount(Pool.A, c.minStakeA);
-        d.core.setMinStakeAmount(Pool.B, c.minStakeB);
-        d.core.setMinClaimAmount(c.minClaim);
-
-        d.core.setOperator(c.operator, true);
-        d.core.setAdmin(address(d.facade), true);
-        d.core.transferSuperAdmin(address(d.facade));
+        vm.createDir("./deployments", true);
+        string memory path = string.concat("./deployments/", vm.toString(block.chainid), ".json");
+        vm.writeJson(json, path);
+        console2.log("Saved:", path);
     }
 }
