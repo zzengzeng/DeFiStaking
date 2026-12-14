@@ -2,6 +2,8 @@
 cache/
 out/
 broadcast/
+# 本地 anvil 地址簿（local-demo.sh 生成，每次重启 anvil 都会变）
+deployments/31337.json
 
 # Docs and local notes
 

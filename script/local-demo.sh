@@ -79,10 +79,27 @@ if [ -n "$USER_ADDR" ]; then
   cast rpc --rpc-url "$RPC" anvil_setBalance "$USER_ADDR" 0x56BC75E2D63100000 >/dev/null # 100 ETH
 fi
 
+# 本地地址簿（已 gitignore）：供 script/gov/Propose.s.sol 等脚本读取
+TL_SUPER=$(cast call --rpc-url "$RPC" "$FACADE" "timelockSuper()(address)")
+mkdir -p deployments
+cat > deployments/31337.json <<EOF
+{
+  "chainId": 31337,
+  "startBlock": 0,
+  "core": "$CORE",
+  "facade": "$FACADE",
+  "timelockGovernance": "$TL_GOV",
+  "timelockSuper": "$TL_SUPER",
+  "tokenA": "$TOKEN_A",
+  "tokenB": "$TOKEN_B"
+}
+EOF
+
 cat > frontend/.env.local <<EOF
 NEXT_PUBLIC_CHAIN=local
 NEXT_PUBLIC_RPC_URL=$RPC
 NEXT_PUBLIC_CORE_ADDRESS=$CORE
 NEXT_PUBLIC_ENABLE_FAUCET=true
+NEXT_PUBLIC_START_BLOCK=0
 EOF
-echo "✔ 完成，已写入 frontend/.env.local。运行：cd frontend && npm run dev"
+echo "✔ 完成，已写入 deployments/31337.json 和 frontend/.env.local。运行：cd frontend && npm run dev"

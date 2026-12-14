@@ -9,6 +9,7 @@ import type { Protocol } from "@/hooks/useProtocol";
 import { useTx } from "@/hooks/useTx";
 import { fmtAmount, fmtCompact, fmtDate, fmtDuration, fmtPercent, safeParse } from "@/lib/format";
 import { previewWithdrawB, type ProtocolPhase } from "@/lib/protocol";
+import { AddTokenButton } from "./AddTokenButton";
 import { AmountInput } from "./AmountInput";
 import { Badge, Button, Card, Row, Tabs, TokenIcon } from "./ui";
 
@@ -131,6 +132,7 @@ export function PoolCard({
               质押 {token.symbol}，赚取 {reward.symbol}
             </p>
           </div>
+          <AddTokenButton token={token} className="ml-auto self-start" label />
         </div>
         <div className="mt-4" />
         <Tabs<Mode>

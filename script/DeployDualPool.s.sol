@@ -48,7 +48,7 @@ contract DeployDualPool is Script {
 
         verify(d, c, deployer);
         _log(d);
-        _save(d,c,deployer);
+        _save(d, c, deployer);
     }
 
     function deploy(Config memory c, address deployer) public returns (Deployed memory d) {

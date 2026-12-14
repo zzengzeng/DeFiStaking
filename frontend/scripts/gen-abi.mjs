@@ -25,3 +25,14 @@ writeFileSync(
   `// 自动生成，请勿手改：npm run gen:abi\nexport const dualPoolAbi = ${JSON.stringify(merged, null, 2)} as const;\n`,
 );
 console.log(`dualPoolAbi: ${merged.length} entries`);
+
+// 治理页用：Facade（解码提案内容）+ TimelockController（读取提案事件、执行）
+const facade = load("DualPoolStakingAdmin.sol", "DualPoolStakingAdmin");
+const timelock = load("TimelockController.sol", "TimelockController");
+writeFileSync(
+  resolve(import.meta.dirname, "../src/abi/governance.ts"),
+  `// 自动生成，请勿手改：npm run gen:abi\n` +
+    `export const facadeAbi = ${JSON.stringify(facade, null, 2)} as const;\n\n` +
+    `export const timelockAbi = ${JSON.stringify(timelock, null, 2)} as const;\n`,
+);
+console.log(`facadeAbi: ${facade.length} entries, timelockAbi: ${timelock.length} entries`);
