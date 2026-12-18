@@ -8,7 +8,8 @@ import { logsRpcUrl, rpcUrl, targetChain } from "@/config/wagmi";
  */
 export const logsClient = createPublicClient({
   chain: targetChain,
-  transport: http(logsRpcUrl, { retryCount: 2 }),
+  // 免费节点按秒限流（HTTP 429）：重试间隔放长一些，别立刻再撞上限
+  transport: http(logsRpcUrl, { retryCount: 3, retryDelay: 1000 }),
 }) as PublicClient;
 
 /** 主 RPC 的只读客户端，日志节点读区块失败时用来兜底。 */

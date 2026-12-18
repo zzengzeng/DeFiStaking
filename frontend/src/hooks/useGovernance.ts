@@ -123,6 +123,7 @@ async function fetchProposals(
           strict: true,
         })) as unknown as TimelockLog[],
       latest,
+      `timelock:${tl.address}`,
     );
 
     const salts = new Map<string, Hash>();

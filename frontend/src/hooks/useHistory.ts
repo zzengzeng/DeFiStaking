@@ -75,6 +75,7 @@ async function getEvents(
         strict: true,
       })) as unknown as DecodedLog[],
     latest,
+    `history:${coreAddress}:${user}:${eventName}`,
   );
 }
 
@@ -89,9 +90,9 @@ async function fetchHistory(
 ): Promise<HistoryItem[]> {
   const latest = await client.getBlockNumber();
   const names = Object.keys(userArg) as EventName[];
-  const results = await Promise.all(
-    names.map((n) => getEvents(client, user, n, latest)),
-  );
+  // 逐个事件查询：并发请求容易触发免费节点的每秒限流
+  const results = [];
+  for (const n of names) results.push(await getEvents(client, user, n, latest));
 
   const items: HistoryItem[] = [];
   for (const log of results.flat()) {
