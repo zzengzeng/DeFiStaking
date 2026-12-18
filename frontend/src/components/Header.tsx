@@ -5,6 +5,7 @@ import { Layers } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { targetChain } from "@/config/wagmi";
+import { useOperator } from "@/hooks/useOperator";
 import { cn } from "./ui";
 
 const NAV = [
@@ -15,6 +16,9 @@ const NAV = [
 
 export function Header() {
   const pathname = usePathname();
+  const { isOperator } = useOperator();
+  // 运维入口只对运维地址显示；直接打开 /ops 的其他钱包会看到无权限提示
+  const nav = isOperator ? [...NAV, { href: "/ops", label: "运维" } as const] : NAV;
   return (
     <header className="sticky top-0 z-20 border-b border-line/60 bg-bg/70 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4">
@@ -26,7 +30,7 @@ export function Header() {
             <span className="hidden text-lg font-semibold tracking-tight sm:inline">DualPool</span>
           </Link>
           <nav className="flex items-center gap-1 rounded-2xl border border-line bg-panel/60 p-1">
-            {NAV.map((n) => {
+            {nav.map((n) => {
               const active = n.href === "/" ? pathname === "/" : pathname.startsWith(n.href);
               return (
                 <Link
