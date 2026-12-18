@@ -58,18 +58,25 @@ export async function scanLogs<T>(
   return out;
 }
 
-/** 批量补齐区块时间（去重，最多 limit 个区块）。 */
+/**
+ * 批量补齐区块时间（去重，最多 limit 个区块）。
+ * 时间只用于显示：某个区块读失败就跳过（界面显示「—」），不让整个列表报错。
+ */
 export async function blockTimes(
-  getBlock: (n: bigint) => Promise<{ timestamp: bigint }>,
+  getTimestamp: (n: bigint) => Promise<bigint>,
   numbers: bigint[],
   limit = 100,
 ): Promise<Map<bigint, number>> {
   const uniq = [...new Set(numbers)].slice(0, limit);
-  return new Map(
-    await Promise.all(
-      uniq.map(
-        async (n) => [n, Number((await getBlock(n)).timestamp)] as const,
-      ),
-    ),
+  const out = new Map<bigint, number>();
+  await Promise.all(
+    uniq.map(async (n) => {
+      try {
+        out.set(n, Number(await getTimestamp(n)));
+      } catch {
+        // 忽略：该条记录不显示时间
+      }
+    }),
   );
+  return out;
 }

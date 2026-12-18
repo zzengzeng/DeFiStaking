@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Address, Hash, PublicClient } from "viem";
 import { useAccount } from "wagmi";
-import { logsClient } from "@/lib/logsClient";
+import { getBlockTimestamp, logsClient } from "@/lib/logsClient";
 import { dualPoolAbi } from "@/abi/dualPool";
 import { coreAddress } from "@/config/contracts";
 import { blockTimes, logQueryOptions, scanLogs, START_BLOCK } from "@/lib/logs";
@@ -178,7 +178,7 @@ async function fetchHistory(
 
   // 事件里不一定带时间，按区块补齐（只补最近 100 条，避免请求过多）
   const times = await blockTimes(
-    (blockNumber) => client.getBlock({ blockNumber }),
+    getBlockTimestamp,
     items.slice(0, 100).map((i) => i.blockNumber),
   );
   return items.map((i) => ({ ...i, timestamp: times.get(i.blockNumber) }));

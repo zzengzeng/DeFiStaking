@@ -10,7 +10,7 @@ import {
   zeroHash,
 } from "viem";
 import { useReadContracts } from "wagmi";
-import { logsClient } from "@/lib/logsClient";
+import { getBlockTimestamp, logsClient } from "@/lib/logsClient";
 import { facadeAbi, timelockAbi } from "@/abi/governance";
 import { core } from "@/config/contracts";
 import { blockTimes, logQueryOptions, scanLogs, START_BLOCK } from "@/lib/logs";
@@ -171,7 +171,7 @@ async function fetchProposals(
   }
 
   const times = await blockTimes(
-    (blockNumber) => client.getBlock({ blockNumber }),
+    getBlockTimestamp,
     [...scheduledBlock.values()],
     500,
   );
