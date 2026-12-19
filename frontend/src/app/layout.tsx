@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Header } from "@/components/Header";
+import { TestnetBanner } from "@/components/TestnetBanner";
 import { Providers } from "./providers";
 import "./globals.css";
 
@@ -18,6 +19,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex min-h-full flex-col">
         <Providers>
           <Header />
+          <TestnetBanner />
           <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-16 pt-8">{children}</main>
           <footer className="border-t border-line/60 py-6 text-center text-xs text-muted">
             DualPool Staking · 非托管协议，请自行评估风险

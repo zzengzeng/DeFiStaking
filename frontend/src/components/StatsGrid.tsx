@@ -5,6 +5,9 @@ import { fmtCompact, fmtDuration } from "@/lib/format";
 import { SECONDS_PER_YEAR, isEmitting } from "@/lib/protocol";
 import { Card } from "./ui";
 
+/** 年化超过这个值时只显示 "> 1,000%"：总质押很小时数字会失真，且极高年化容易被误认为诈骗。 */
+const APR_DISPLAY_CAP = 1_000;
+
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <Card className="p-4">
@@ -39,8 +42,20 @@ export function StatsGrid({ p, effTime }: { p: Protocol; effTime: bigint }) {
       <Stat label={`Pool B 总质押`} value={`${fmtCompact(p.poolB.totalStaked, b.decimals)} ${b.symbol}`} />
       <Stat
         label="Pool B 年化 (APR)"
-        value={aprB === undefined ? "—" : `${aprB.toLocaleString("en-US", { maximumFractionDigits: 2 })}%`}
-        sub={emitB ? "按当前发放速度估算" : "当前没有进行中的奖励"}
+        value={
+          aprB === undefined
+            ? "—"
+            : aprB > APR_DISPLAY_CAP
+              ? `> ${APR_DISPLAY_CAP.toLocaleString("en-US")}%`
+              : `${aprB.toLocaleString("en-US", { maximumFractionDigits: 2 })}%`
+        }
+        sub={
+          !emitB
+            ? "当前没有进行中的奖励"
+            : aprB !== undefined && aprB > APR_DISPLAY_CAP
+              ? "质押量较少，年化会随质押增加快速下降"
+              : "按当前发放速度估算"
+        }
       />
       <Stat
         label="Pool A 每日奖励"
