@@ -61,7 +61,7 @@ export function Governance() {
   const info = useGovernanceInfo();
   const now = useChainTime();
 
-  if (!coreAddress) return <Card>请先配置 NEXT_PUBLIC_CORE_ADDRESS。</Card>;
+  if (!coreAddress) return <Card>未找到当前链的部署清单，请先部署合约（本地运行 bash script/local-demo.sh）后重启 npm run dev</Card>;
   if (!p || !info) {
     return (
       <div className="space-y-4">
@@ -191,7 +191,7 @@ function Proposals({
         <div className="space-y-3">
           {list.map((x) => (
             <ProposalCard
-              key={`${x.timelock}-${x.id}`}
+              key={`${x.timelock}-${x.id}-${x.scheduledTx}`}
               prop={x}
               p={p}
               info={info}
@@ -216,7 +216,16 @@ function ProposalCard({
   now: bigint;
 }) {
   const { send, pending } = useTx();
-  const d = describeProposal(prop, p, info);
+  const isBatch = prop.calls.length > 1;
+  // 每一步单独描述，再合并：标题用“；”连接，变更逐条列出，风险取最高
+  const steps = prop.calls.map((c) => describeProposal({ ...prop, ...c }, p, info));
+  const d = isBatch
+  ? {
+      title: steps.map((s, i) => `${i + 1}. ${s.title}`).join("；"),
+      changes: steps.flatMap((s, i) => s.changes.map((c) => ({ ...c, label: `${i + 1}. ${c.label}` }))),
+      risk: steps.some((s) => s.risk === "high") ? "high" : steps[0].risk,
+    }
+  : steps[0];
   const status = statusAt(prop, now);
   const left = prop.eta !== undefined ? prop.eta - Number(now) : 0;
   const total = Number(prop.delay);
@@ -259,6 +268,7 @@ function ProposalCard({
               {prop.kind === "super" ? "超级时间锁" : "治理时间锁"} ·{" "}
               {fmtDuration(total)}
             </Badge>
+            {isBatch && <Badge tone="accent">批量 · {prop.calls.length} 步（整批执行）</Badge>}
             {d.risk === "high" && (
               <Badge tone="bad">
                 <ShieldAlert className="size-3" /> 高影响
@@ -272,18 +282,25 @@ function ProposalCard({
             className="h-9"
             loading={pending === "执行提案"}
             onClick={() =>
-              send("执行提案", {
-                address: prop.timelock,
-                abi: timelockAbi,
-                functionName: "execute",
-                args: [
-                  prop.target,
-                  prop.value,
-                  prop.data,
-                  prop.predecessor,
-                  prop.salt,
-                ],
-              })
+              isBatch
+                ? send("执行提案", {
+                    address: prop.timelock,
+                    abi: timelockAbi,
+                    functionName: "executeBatch",
+                    args: [
+                      prop.calls.map((c) => c.target),
+                      prop.calls.map((c) => c.value),
+                      prop.calls.map((c) => c.data),
+                      prop.predecessor,
+                      prop.salt,
+                    ],
+                  })
+                : send("执行提案", {
+                    address: prop.timelock,
+                    abi: timelockAbi,
+                    functionName: "execute",
+                    args: [prop.target, prop.value, prop.data, prop.predecessor, prop.salt],
+                  })
             }
           >
             执行

@@ -17,11 +17,46 @@ const update = process.argv.includes("--update");
 const inspect = (c) =>
   JSON.parse(execFileSync("forge", ["inspect", c, "storage-layout", "--json"], { encoding: "utf8" }));
 
-// Drop AST ids so the comparison is stable across compilations.
-const normalize = (layout) =>
-  layout.storage.map(({ label, slot, offset, type }) => ({ label, slot, offset, type: type.replace(/\)\d+/g, ")") }));
-
 const fmt = (rows) => rows.map((r) => `${r.slot}:${r.offset} ${r.label} ${r.type}`).join("\n");
+
+// Drop AST ids so the comparison is stable across compilations.
+const stripId = (type) => type.replace(/\)\d+/g, ")");
+
+// 槽位相加：顶层是十进制数字；mapping / 动态数组的元素位于 keccak 派生槽，用 "h" 表示相对位置。
+const addSlot = (base, rel) => (/^\d+$/.test(base) ? (BigInt(base) + BigInt(rel)).toString() : `${base}+${rel}`);
+
+// 展开为逐成员的行：结构体成员、mapping 值、数组元素都递归比较名称、槽位、偏移和类型，
+// 这样只调换结构体内部成员顺序（类型名和顶层位置不变）也会被发现。
+const normalize = (layout) => {
+  const rows = [];
+  const walk = (label, slot, offset, typeId) => {
+    rows.push({ label, slot, offset, type: stripId(typeId) });
+    const t = layout.types?.[typeId];
+    if (!t) return;
+    if (t.members) {
+      for (const m of t.members) walk(`${label}.${m.label}`, addSlot(slot, m.slot), m.offset, m.type);
+    } else if (t.value) {
+      walk(`${label}[key]`, "h", 0, t.value); // mapping 值
+    } else if (t.base) {
+      walk(`${label}[i]`, t.encoding === "inplace" ? slot : "h", 0, t.base); // 数组元素
+    }
+  };
+  for (const { label, slot, offset, type } of layout.storage) walk(label, String(slot), offset, type);
+  return rows;
+};
+
+// 自检：在内存里把快照中 PoolInfo 的前两个成员换序，比较必须能发现差异，否则说明检查本身失效。
+{
+  const snap = JSON.parse(readFileSync(`${SNAPSHOT_DIR}/DualPoolStaking.json`, "utf8"));
+  const mutated = structuredClone(snap);
+  const poolId = Object.keys(mutated.types).find((k) => k.startsWith("t_struct(PoolInfo)"));
+  const [m0, m1] = mutated.types[poolId].members;
+  [m0.slot, m1.slot] = [m1.slot, m0.slot];
+  if (fmt(normalize(snap)) === fmt(normalize(mutated))) {
+    console.error("❌ self-test: swapping PoolInfo members was NOT detected; the layout check is broken");
+    process.exit(1);
+  }
+}
 
 function diff(name, expected, actual) {
   const a = fmt(expected).split("\n"), b = fmt(actual).split("\n");

@@ -7,6 +7,8 @@ import type { Abi, ContractFunctionArgs, ContractFunctionName } from "viem";
 import { useAccount, useConfig } from "wagmi";
 import { simulateContract, waitForTransactionReceipt, writeContract } from "wagmi/actions";
 import { errorMessage } from "@/lib/errors";
+import { parseEventLogs } from "viem";
+import { dualPoolAbi } from "@/abi/dualPool";
 
 type Call<TAbi extends Abi, TName extends ContractFunctionName<TAbi, "nonpayable" | "payable">> = {
   address: `0x${string}`;
@@ -30,6 +32,7 @@ export function useTx() {
   async function send<TAbi extends Abi, TName extends ContractFunctionName<TAbi, "nonpayable" | "payable">>(
     label: string,
     call: Call<TAbi, TName>,
+    opts?: { describeNet?: (net: bigint) => string },
   ): Promise<boolean> {
     if (!address) {
       toast.error("请先连接钱包");
@@ -44,7 +47,11 @@ export function useTx() {
       toast.loading(`${label}：交易已发送，等待上链…`, { id });
       const receipt = await waitForTransactionReceipt(config, { hash });
       if (receipt.status !== "success") throw new Error("交易执行失败");
-      toast.success(`${label}成功`, { id });
+      const net = opts?.describeNet ? netReceivedFromLogs(receipt.logs, address) : 0n;
+      toast.success(`${label}成功`, {
+        id,
+        description: net > 0n ? opts!.describeNet!(net) : undefined,
+      });
       await queryClient.invalidateQueries();
       return true;
     } catch (err) {
@@ -56,4 +63,12 @@ export function useTx() {
   }
 
   return { send, pending };
+}
+
+/** 从回执里汇总 Core 转给 user 的实际到账（OutboundTransfer.netReceived）。 */
+export function netReceivedFromLogs(logs: readonly { address: string; data: `0x${string}`; topics: readonly `0x${string}`[] }[], user: string) {
+  const events = parseEventLogs({ abi: dualPoolAbi, eventName: "OutboundTransfer", logs: logs as never });
+  let net = 0n;
+  for (const e of events) if (e.args.to.toLowerCase() === user.toLowerCase()) net += e.args.netReceived;
+  return net;
 }

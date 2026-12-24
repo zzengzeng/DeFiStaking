@@ -36,8 +36,8 @@ export function Dashboard() {
   if (!coreAddress) {
     return (
       <Notice title="未配置合约地址">
-        请在 <code>frontend/.env.local</code> 中设置 <code>NEXT_PUBLIC_CORE_ADDRESS</code>。本地开发可运行{" "}
-        <code>script/local-demo.sh</code> 自动部署并写入。
+        未找到当前链的部署清单，请先部署合约。本地开发可运行{" "}
+        <code>script/local-demo.sh</code> 后重启 npm run dev。
       </Notice>
     );
   }

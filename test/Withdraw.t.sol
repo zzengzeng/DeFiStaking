@@ -503,6 +503,110 @@ contract WithdrawTest is BaseTest {
         assertEq(core.unclaimedFeesB(), 0);
     }
 
+    function testShutdownWithdrawBSucceedsWithRewardDeficit() public {
+        uint256 stakeAmount = 100e18;
+        uint256 deficit = 5e18;
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
+        _stakeB(bob, stakeAmount);
+
+        vm.warp(block.timestamp + 100 days);
+        _forceShutdown();
+
+        core.crankCatchUpPool(Pool.A);
+        core.crankCatchUpPool(Pool.B);
+
+        PoolInfo memory a = core.getPool(Pool.A);
+        PoolInfo memory b = core.getPool(Pool.B);
+        uint256 required = b.totalStaked + a.totalPending + b.totalPending + a.availableRewards + b.availableRewards
+            + core.unclaimedFeesB();
+
+        deal(address(tokenB), address(core), required - deficit);
+        uint256 balanceBefore = tokenB.balanceOf(address(core));
+        assertGe(balanceBefore, b.totalStaked, "principal still covered");
+        assertEq(b.badDebt, 0, "no booked bad debt");
+
+        vm.prank(bob);
+        core.withdrawB(stakeAmount);
+
+        assertEq(tokenB.balanceOf(bob), stakeAmount, "principal fully returned");
+        assertEq(tokenB.balanceOf(address(core)), balanceBefore - stakeAmount);
+
+        (uint256 stakedAfter, uint256 rewardsAfter,) = core.userInfoB(bob);
+        PoolInfo memory bAfter = core.getPool(Pool.B);
+        assertEq(stakedAfter, 0);
+        assertGt(rewardsAfter, 0, "rewards retained");
+        assertEq(bAfter.totalPending, b.totalPending, "pending unchanged");
+        assertEq(bAfter.totalStaked, 0);
+
+        uint256 requiredAfter =
+            a.totalPending + bAfter.totalPending + a.availableRewards + bAfter.availableRewards + core.unclaimedFeesB();
+        assertEq(requiredAfter - tokenB.balanceOf(address(core)), deficit, "deficit unchanged");
+    }
+
+    function testNormalWithdrawBRevertsWithRewardDeficit() public {
+        uint256 stakeAmount = 100e18;
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
+        _stakeB(bob, stakeAmount);
+
+        vm.warp(block.timestamp + 100 days);
+
+        core.crankCatchUpPool(Pool.A);
+        core.crankCatchUpPool(Pool.B);
+
+        PoolInfo memory a = core.getPool(Pool.A);
+        PoolInfo memory b = core.getPool(Pool.B);
+        uint256 required = b.totalStaked + a.totalPending + b.totalPending + a.availableRewards + b.availableRewards
+            + core.unclaimedFeesB();
+
+        deal(address(tokenB), address(core), required - 5e18);
+
+        vm.prank(bob);
+        vm.expectPartialRevert(DualPoolRewardEngine.InvariantViolation.selector);
+        core.withdrawB(stakeAmount);
+    }
+
+    function testEmergencyWithdrawBSucceedsWithRewardDeficit() public {
+        uint256 stakeAmount = 100e18;
+        uint256 deficit = 5e18;
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
+        _stakeB(bob, stakeAmount);
+
+        vm.warp(block.timestamp + 100 days);
+
+        vm.prank(ops);
+        core.enableEmergencyMode();
+
+        core.crankCatchUpPool(Pool.A);
+        core.crankCatchUpPool(Pool.B);
+
+        PoolInfo memory a = core.getPool(Pool.A);
+        PoolInfo memory b = core.getPool(Pool.B);
+        uint256 required = b.totalStaked + a.totalPending + b.totalPending + a.availableRewards + b.availableRewards
+            + core.unclaimedFeesB();
+
+        deal(address(tokenB), address(core), required - deficit);
+        uint256 balanceBefore = tokenB.balanceOf(address(core));
+        assertGe(balanceBefore, b.totalStaked, "principal still covered");
+        assertEq(b.badDebt, 0, "no booked bad debt");
+
+        vm.prank(bob);
+        core.emergencyWithdrawB();
+
+        assertEq(tokenB.balanceOf(bob), stakeAmount, "principal fully returned");
+        assertEq(tokenB.balanceOf(address(core)), balanceBefore - stakeAmount);
+
+        (uint256 stakedAfter, uint256 rewardsAfter,) = core.userInfoB(bob);
+        PoolInfo memory bAfter = core.getPool(Pool.B);
+        assertEq(stakedAfter, 0);
+        assertGt(rewardsAfter, 0, "rewards retained");
+        assertEq(bAfter.totalPending, b.totalPending, "pending unchanged");
+        assertEq(bAfter.totalStaked, 0);
+
+        uint256 requiredAfter =
+            a.totalPending + bAfter.totalPending + a.availableRewards + bAfter.availableRewards + core.unclaimedFeesB();
+        assertEq(requiredAfter - tokenB.balanceOf(address(core)), deficit, "deficit unchanged");
+    }
+
     function testWithdrawBRevertsOnPrincipalDeficit() public {
         uint256 stakeAmount = 100e18;
         _fundAndSchedule(Pool.B, 86400e18, 100 days);
@@ -631,7 +735,6 @@ contract WithdrawTest is BaseTest {
 
         vm.warp(block.timestamp + 3 days);
 
-        // Claim rewards first to settle pool accounting (accrual done)
         vm.prank(bob);
         core.claimB();
 
@@ -644,9 +747,7 @@ contract WithdrawTest is BaseTest {
         PoolInfo memory pAfter = core.getPool(Pool.B);
         uint256 balanceAfter = tokenB.balanceOf(address(core));
 
-        // 罚金进入 availableRewardsB
         assertEq(pAfter.availableRewards - pBefore.availableRewards, 10e18, "penalty added to availableRewards");
-        // 合约余额减少 = 90e18 (net withdrawal)
         assertEq(balanceBefore - balanceAfter, 90e18, "contract lost net principal");
     }
 

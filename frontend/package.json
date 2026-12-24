@@ -3,10 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "sync:deployments": "node scripts/sync-deployments.mjs",
+    "predev": "npm run sync:deployments",
+    "prebuild": "npm run sync:deployments",
+    "postinstall": "npm run sync:deployments",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "vitest run",
     "gen:abi": "node scripts/gen-abi.mjs"
   },
   "dependencies": {
@@ -28,6 +33,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }

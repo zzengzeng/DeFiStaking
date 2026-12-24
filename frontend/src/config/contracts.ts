@@ -1,10 +1,11 @@
-import { getAddress, isAddress, type Address } from "viem";
+import type { Address } from "viem";
 import { dualPoolAbi } from "@/abi/dualPool";
+import { deployment } from "./deployment";
 
 const raw = process.env.NEXT_PUBLIC_CORE_ADDRESS ?? "";
 
-/** Core（DualPoolStaking）地址；未配置时为 undefined，页面会提示先部署。 */
-export const coreAddress: Address | undefined = isAddress(raw) ? getAddress(raw) : undefined;
+/** Core（DualPoolStaking）地址，来自 deployments/<chainId>.json；本地还没部署时为 undefined，页面会提示先部署。 */
+export const coreAddress: Address | undefined = deployment?.core;
 
 export const core = coreAddress ? ({ address: coreAddress, abi: dualPoolAbi } as const) : undefined;
 

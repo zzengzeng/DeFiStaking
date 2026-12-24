@@ -34,6 +34,7 @@ function useGlobal() {
       { ...c, functionName: "minEarlyExitAmountB" },
       { ...c, functionName: "minClaimAmount" },
       { ...c, functionName: "shutdownAt" },
+      { ...c, functionName: "maxTransferFeeBP" },
     ],
     query: { enabled: !!core, refetchInterval: REFRESH_MS, placeholderData: (prev) => prev },
   });
@@ -89,6 +90,8 @@ export type Protocol = {
   fees: { penaltyFeeBP: bigint; withdrawFeeBP: bigint; midTermFeeBP: bigint; feeTier1: bigint; feeTier2: bigint };
   lockDuration: bigint;
   minEarlyExitAmountB: bigint;
+  /** 代币转账税上限（BP），0 表示不允许转账税 */
+  maxTransferFeeBP: bigint;
   minClaimAmount: bigint;
   tokenA: TokenMeta;
   tokenB: TokenMeta;
@@ -121,7 +124,7 @@ export function useProtocol(): { data?: Protocol; isLoading: boolean; error: Err
   const [poolA, poolB, paused, emergencyMode, shutdownMode, shutdownFinalized, pausedAt, emergencyAt] = g.data;
   const [terminalRewardTime, maxPauseDuration, emergencyMaxDuration, claimCooldown, feeTier1, feeTier2] =
     g.data.slice(8, 14) as bigint[];
-  const [lockDuration, penaltyFeeBP, withdrawFeeBP, midTermFeeBP, minEarlyExitAmountB, minClaimAmount, shutdownAt] =
+  const [lockDuration, penaltyFeeBP, withdrawFeeBP, midTermFeeBP, minEarlyExitAmountB, minClaimAmount, shutdownAt, maxTransferFeeBP] =
     g.data.slice(14) as bigint[];
   const [symA, decA, balA, allowA, symB, decB, balB, allowB, coreBalanceB] = t.data;
 
@@ -148,6 +151,7 @@ export function useProtocol(): { data?: Protocol; isLoading: boolean; error: Err
       lockDuration,
       minEarlyExitAmountB,
       minClaimAmount,
+      maxTransferFeeBP,
       tokenA: { address: poolA.stakingToken, symbol: symA, decimals: decA, balance: balA, allowance: allowA },
       tokenB: { address: poolB.stakingToken, symbol: symB, decimals: decB, balance: balB, allowance: allowB },
       coreBalanceB,

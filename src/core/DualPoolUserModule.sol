@@ -205,7 +205,12 @@ contract DualPoolUserModule is DualPoolBase, IDualPoolUserModule, DelegateCallGu
 
         _requirePrincipalCoverageB(poolInfo.totalStaked);
 
-        _assertInvariantB();
+        // 停机下本金优先：奖励账目缺口不阻断本金足额的退本（与 emergencyWithdrawB 一致，§1.2 单调性）
+        if (shutdownMode) {
+            _assertLedgerConsistency();
+        } else {
+            _assertInvariantB();
+        }
 
         emit Withdrawn(msg.sender, Pool.B, amount, feeOrPenalty, isEarly);
     }

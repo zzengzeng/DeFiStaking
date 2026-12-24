@@ -7,11 +7,32 @@ import { getBlockTimestamp, logsClient } from "@/lib/logsClient";
 import { dualPoolAbi } from "@/abi/dualPool";
 import { coreAddress } from "@/config/contracts";
 import { blockTimes, logQueryOptions, scanLogs, START_BLOCK } from "@/lib/logs";
+import {netReceivedFromLogs} from "./useTx";
 
 /**
  * 用户的链上操作记录：直接读取合约事件（eth_getLogs），不依赖后端或 The Graph。
  * 从部署区块（NEXT_PUBLIC_START_BLOCK）查到最新区块，分段逻辑见 lib/logs.ts。
  */
+
+/** 回执不会变，读过就缓存。 */
+const netCache = new Map<Hash, bigint>();
+
+async function netByTx(client: PublicClient, user: Address, hashes: Hash[]) {
+  const out = new Map<Hash, bigint>();
+  for (const h of [...new Set(hashes)]) {
+    const known = netCache.get(h);
+    if (known !== undefined) { out.set(h, known); continue; }
+    try {
+      const r = await client.getTransactionReceipt({ hash: h });
+      const net = netReceivedFromLogs(r.logs, user);
+      netCache.set(h, net);
+      out.set(h, net);
+    } catch {
+      // 读失败就不改，界面回退显示转出额
+    }
+  }
+  return out;
+}
 
 export type HistoryKind =
   "stake" | "withdraw" | "claim" | "claimAll" | "compound" | "emergency";
@@ -30,6 +51,7 @@ export type HistoryItem = {
   blockNumber: bigint;
   timestamp?: number;
   txHash: Hash;
+  gross?: bigint; // 合约转出额，有转账税时大于 amount
 };
 
 type EventName =
@@ -182,8 +204,20 @@ async function fetchHistory(
     getBlockTimestamp,
     items.slice(0, 100).map((i) => i.blockNumber),
   );
-  return items.map((i) => ({ ...i, timestamp: times.get(i.blockNumber) }));
+    const transferKinds = new Set<HistoryKind>(["withdraw", "claim", "claimAll", "emergency"]);
+  const recent = items.slice(0, 100).filter((i) => transferKinds.has(i.kind));
+  const nets = await netByTx(client, user, recent.map((i) => i.txHash));
+
+  return items.map((i) => {
+    const net = nets.get(i.txHash);
+    return {
+      ...i,
+      timestamp: times.get(i.blockNumber),
+      ...(net !== undefined && net > 0n ? { gross: i.amount, amount: net } : {}),
+    };
+  });
 }
+
 
 export function useHistory() {
   const { address } = useAccount();
@@ -196,3 +230,4 @@ export function useHistory() {
     placeholderData: (prev) => prev,
   });
 }
+

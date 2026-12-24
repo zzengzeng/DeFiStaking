@@ -4,6 +4,8 @@
  */
 
 export const REWARD_PRECISION = 10n ** 45n;
+/** 与合约 MAX_DELTA_TIME 一致：每段最多结算 30 天，每段单独向下取整。 */
+export const MAX_DELTA_TIME = 30n * 86400n;
 export const BASIS_POINTS = 10_000n;
 export const SECONDS_PER_YEAR = 31_536_000n;
 
@@ -53,13 +55,21 @@ export function effectiveTime(s: ProtocolState, now: bigint): bigint {
   return s.paused ? s.pausedAt : now;
 }
 
-/** 预估用户当前奖励 = 已确权 rewards + 按最新指数计算的未结算部分。 */
+/**
+ * 预估用户当前奖励 = 已确权 rewards + 按最新指数计算的未结算部分。
+ * 与合约 _accrueSlice 一致：按最多 30 天分段，每段 floor(rate*dt*PRECISION/totalStaked) 后累加，
+ * 而不是整段一次算完，否则会比实际到账多出几个最小单位。
+ */
 export function previewRewards(pool: PoolInfo, user: UserInfo, effTime: bigint): bigint {
   let acc = pool.accRewardPerToken;
   const target = effTime < pool.periodFinish ? effTime : pool.periodFinish;
-  if (target > pool.lastUpdateTime && pool.totalStaked > 0n) {
-    const deltaReward = pool.rewardRate * (target - pool.lastUpdateTime);
-    acc += (deltaReward * REWARD_PRECISION) / pool.totalStaked;
+  if (pool.totalStaked > 0n) {
+    let last = pool.lastUpdateTime;
+    while (last < target) {
+      const dt = target - last > MAX_DELTA_TIME ? MAX_DELTA_TIME : target - last;
+      acc += (pool.rewardRate * dt * REWARD_PRECISION) / pool.totalStaked;
+      last += dt;
+    }
   }
   const pending = (user.staked * (acc - user.rewardPaid)) / REWARD_PRECISION;
   return user.rewards + pending;
@@ -98,4 +108,13 @@ export function previewWithdrawB(
   const bp = holding < fees.feeTier1 ? fees.withdrawFeeBP : holding < fees.feeTier2 ? fees.midTermFeeBP : 0n;
   const fee = ceilDiv(amount * bp, BASIS_POINTS);
   return { fee, net: amount - fee, kind: bp === 0n ? "free" : "fee", bp };
+}
+
+/**
+ * 合约转出 gross 后，钱包保底能收到多少。
+ * 与 _transferGross 的校验一致：(gross - net) * 10000 <= gross * maxBP 才成功，
+ * 所以 net >= gross - floor(gross * maxBP / 10000)。
+ */
+export function minReceived(gross: bigint, maxTransferFeeBP: bigint): bigint {
+  return gross - (gross * maxTransferFeeBP) / BASIS_POINTS;
 }

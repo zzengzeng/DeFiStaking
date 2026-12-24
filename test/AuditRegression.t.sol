@@ -314,6 +314,42 @@ contract AuditRegressionTest is BaseTest {
         assertGt(tokenB.balanceOf(bob), 0, "rewards received");
     }
 
+    /// #2) forceClaimAll 在暂停 72h 边界：72h-1 秒拒绝，恰好 72h 放行并豁免 minClaim；
+    ///     冷却是独立条件，超时后仍生效。
+    function testRegress_PauseExpiredForceClaimAllBoundaryAndCooldown() public {
+        _stakeA(bob, 100e18);
+        _fundAndSchedule(Pool.A, 1_000e6, 10 days); // 小预算，奖励低于 minClaim
+
+        vm.warp(block.timestamp + 1 days);
+        vm.prank(alice);
+        core.setMinClaimAmount(1e17);
+
+        vm.prank(ops);
+        core.pause();
+        uint256 t = core.pausedAt() + core.MAX_PAUSE_DURATION();
+
+        // 72h - 1 秒：仍被暂停拦住
+        vm.warp(t - 1);
+        vm.prank(bob);
+        vm.expectRevert(DualPoolRewardEngine.PausedStatus.selector);
+        core.forceClaimAll();
+
+        // 恰好 72h：放行，且奖励低于 minClaim 也能领
+        vm.warp(t);
+        PoolInfo memory p = core.getPool(Pool.A);
+        assertLt(p.rewardRate * 1 days, core.minClaimAmount(), "reward is below minClaim");
+        vm.prank(bob);
+        core.forceClaimAll();
+        (, uint256 rewardsAfter,) = core.userInfoA(bob);
+        assertEq(rewardsAfter, 0, "paid at exactly 72h");
+
+        // 冷却独立于暂停计时：超时后第二次领取仍被冷却拦住
+        vm.warp(t + 1);
+        vm.prank(bob);
+        vm.expectPartialRevert(DualPoolRewardEngine.ClaimCooldownActive.selector);
+        core.forceClaimAll();
+    }
+
     /// #4) Shutdown exempts early-exit penalty (monotonicity principle per §7.4).
     ///     Emergency exempts penalty, so Shutdown must not be stricter.
     function testRegress_ShutdownExemptsEarlyPenalty() public {

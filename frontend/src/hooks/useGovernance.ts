@@ -23,6 +23,15 @@ import { blockTimes, logQueryOptions, scanLogs, START_BLOCK } from "@/lib/logs";
 export type TimelockKind = "gov" | "super";
 export type ProposalStatus = "pending" | "ready" | "executed" | "cancelled";
 
+/** 批次中的一步（单笔提案只有一步）。 */
+export type ProposalCall = {
+  index: bigint;
+  target: Address;
+  value: bigint;
+  data: Hex;
+  call?: { functionName: string; args: readonly unknown[] };
+};
+
 export type Proposal = {
   id: Hash;
   timelock: Address;
@@ -41,6 +50,7 @@ export type Proposal = {
   status: ProposalStatus;
   /** Facade 上被调用的函数（解码失败时为 undefined，例如目标不是 Facade） */
   call?: { functionName: string; args: readonly unknown[] };
+  calls: ProposalCall[];
 };
 
 export type GovernanceInfo = {
@@ -96,12 +106,84 @@ export function useGovernanceInfo(): GovernanceInfo | undefined {
   };
 }
 
-type TimelockLog = {
+export type TimelockLog = {
   eventName: string;
   args: Record<string, never>;
   blockNumber: bigint | null;
   transactionHash: Hash | null;
 };
+
+export type ScheduledStatus = {
+  id: Hash;
+  status: ProposalStatus;
+  executedTx?: Hash;
+};
+
+/**
+ * 纯函数：从时间锁事件数组推导每条 CallScheduled 的状态。
+ * 按返回顺序与 CallScheduled 事件一一对应。
+ */
+export function deriveStatuses(logs: TimelockLog[]): ScheduledStatus[] {
+  const generation = new Map<string, number>();
+  const cancelledGen = new Set<string>();
+  const executedGen = new Set<string>();
+  const executedTxMap = new Map<string, Hash>();
+
+  for (const l of logs) {
+    if (l.eventName === "CallScheduled") {
+      const cur = generation.get(l.args.id) ?? 0;
+      generation.set(l.args.id, l.args.index === 0n ? cur + 1 : Math.max(cur, 1));
+    }
+    if (l.eventName === "Cancelled") {
+      cancelledGen.add(`${l.args.id}:${generation.get(l.args.id) ?? 0}`);
+    }
+    if (l.eventName === "CallExecuted") {
+      const gen = generation.get(l.args.id) ?? 0;
+      executedGen.add(`${l.args.id}:${gen}`);
+      executedTxMap.set(`${l.args.id}:${gen}`, l.transactionHash!);
+    }
+  }
+
+  const scheduledIdx = new Map<string, number>();
+  const result: ScheduledStatus[] = [];
+  for (const l of logs) {
+    if (l.eventName !== "CallScheduled") continue;
+    const cur = scheduledIdx.get(l.args.id) ?? 0;
+    const idx = l.args.index === 0n ? cur + 1 : Math.max(cur, 1);
+    scheduledIdx.set(l.args.id, idx);
+    const gen = `${l.args.id}:${idx}`;
+    result.push({
+      id: l.args.id,
+      status: executedGen.has(gen)
+        ? "executed"
+        : cancelledGen.has(gen)
+          ? "cancelled"
+          : "pending",
+      executedTx: executedTxMap.get(gen),
+    });
+  }
+  return result;
+}
+
+/**
+ * 同一批次在链上会发出多条 CallScheduled（id 和排期交易都相同，index 不同）。
+ * 合并成一个提案，步骤按 index 排序，执行时必须整批提交。
+ */
+function mergeBatches(list: Proposal[]): Proposal[] {
+  const groups = new Map<string, Proposal>();
+  for (const p of list) {
+    const key = `${p.timelock}:${p.id}:${p.scheduledTx}`;
+    const g = groups.get(key);
+    if (g) g.calls.push(...p.calls);
+    else groups.set(key, { ...p, calls: [...p.calls] });
+  }
+  for (const g of groups.values()) {
+    g.calls.sort((x, y) => (x.index < y.index ? -1 : x.index > y.index ? 1 : 0));
+    // 顶层字段与第一步保持一致，供旧代码使用
+    Object.assign(g, { target: g.calls[0].target, value: g.calls[0].value, data: g.calls[0].data, call: g.calls[0].call });
+  }
+  return [...groups.values()];
+}
 
 async function fetchProposals(
   client: PublicClient,
@@ -126,18 +208,17 @@ async function fetchProposals(
       `timelock:${tl.address}`,
     );
 
+    const statuses = deriveStatuses(logs);
+
     const salts = new Map<string, Hash>();
-    const executed = new Map<string, Hash>();
-    const cancelled = new Set<string>();
     for (const l of logs) {
       if (l.eventName === "CallSalt") salts.set(l.args.id, l.args.salt);
-      if (l.eventName === "CallExecuted")
-        executed.set(l.args.id, l.transactionHash!);
-      if (l.eventName === "Cancelled") cancelled.add(l.args.id);
     }
 
+    let si = 0;
     for (const l of logs) {
       if (l.eventName !== "CallScheduled") continue;
+      const s = statuses[si++];
       const a = l.args;
       const data = a.data as Hex;
       let call: Proposal["call"];
@@ -158,13 +239,10 @@ async function fetchProposals(
         salt: salts.get(a.id) ?? zeroHash,
         delay: a.delay,
         scheduledTx: l.transactionHash!,
-        executedTx: executed.get(a.id),
-        status: executed.has(a.id)
-          ? "executed"
-          : cancelled.has(a.id)
-            ? "cancelled"
-            : "pending",
+        executedTx: s.executedTx,
+        status: s.status,
         call,
+        calls: [{ index: a.index, target: a.target, value: a.value, data, call }],
       };
       all.push(p);
       scheduledBlock.set(p, l.blockNumber!);
@@ -181,9 +259,10 @@ async function fetchProposals(
     p.scheduledAt = t;
     p.eta = t === undefined ? undefined : t + Number(p.delay);
   }
-  // 新的在前
-  all.sort((x, y) => (y.scheduledAt ?? 0) - (x.scheduledAt ?? 0));
-  return all;
+  // 同批次合并为一个提案；新的在前
+  const merged = mergeBatches(all);
+  merged.sort((x, y) => (y.scheduledAt ?? 0) - (x.scheduledAt ?? 0));
+  return merged;
 }
 
 /** 全部提案。状态里的 ready 由调用方用链上时间判断（倒计时需要每秒更新）。 */

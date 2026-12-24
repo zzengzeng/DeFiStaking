@@ -21,7 +21,9 @@
 
 - **奖励按时间线性发放**：运维地址注入预算，治理排期一个周期，`速率 = 预算 ÷ 时长`，按质押份额实时分配。没人质押的时段不发放，预算留到下一期。
 - **WADP 防套利**：追加质押时按时间加权平均重算持有起点，无法通过追加 1 wei 来重置费率阶梯。
-- **资金安全不变量**：TokenB 账目（预算、待付奖励、本金、手续费）始终被合约余额覆盖；预算不足时记为坏账（bad debt），不挪用用户资金。
+- **资金安全不变量**：
+  - **健康状态（无坏账）**：合约实际持有的 TokenB 足额覆盖本金、待付奖励、预算和手续费，账面上的每一笔都有真钱对应。
+  - **出现坏账后**：奖励预算不足时，用户已赚取的奖励照常记账，缺口记为坏账（bad debt）。此时账目只在"实际余额 + 已记坏账"口径下对齐，**坏账不是现金，不能被领取**。本金始终按实际余额保护、不受坏账影响；奖励只能按实际余额扣除本金、手续费和预算后的部分兑付（`forceClaimAll`，先到先得），未兑付部分保留为用户债权，待治理通过 `resolveBadDebt` 补款后再领。
 - **兼容非标准代币**：支持转账收税（fee-on-transfer）和不返回 bool 的 ERC20，按实际到账金额记账。
 - **退出权最终可达**：暂停超过 72 小时后用户可以免费取回本金；紧急模式和停机状态下本金始终可以取回，且越往后的状态对用户越宽松。
 
@@ -96,7 +98,7 @@ stateDiagram-v2
 | TokenA（ZZTKA，测试币） | [`0xbd1ea15E7F4774Df55b99d4Bae731dD0B4E602DE`](https://sepolia.etherscan.io/address/0xbd1ea15E7F4774Df55b99d4Bae731dD0B4E602DE) |
 | TokenB（ZZTKB，测试币） | [`0x65E926f4B96D9f29082Fc6B3758132EcCC73bbf1`](https://sepolia.etherscan.io/address/0x65E926f4B96D9f29082Fc6B3758132EcCC73bbf1) |
 
-全部合约已在 Etherscan 验证源码。地址和部署区块同时记录在 [`deployments/11155111.json`](deployments/11155111.json)，治理脚本和前端都从这里读取。测试币的 `mint` 对所有人开放，前端有水龙头按钮。
+全部合约已在 Etherscan 验证源码。地址和部署区块记录在 [`deployments/11155111.json`](deployments/11155111.json)，由部署脚本自动写入，是唯一来源：治理脚本 `script/gov/Propose.s.sol` 运行时读取它；前端在 `npm run dev` / `npm run build` 前由 `frontend/scripts/sync-deployments.mjs` 自动同步，不需要手动配置地址。重新部署后，重新构建并发布前端即可。
 
 ## 仓库结构
 

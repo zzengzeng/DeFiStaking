@@ -1,10 +1,11 @@
+import { deployment } from "@/config/deployment";
 /**
  * 分段读取链上日志。RPC 对单次 eth_getLogs 的区块范围 / 结果数有上限（各家不同），
  * 所以从部署区块开始按段查询；某段报错时对半拆分重试，直到 MIN_CHUNK 仍失败才抛错。
  */
 
-/** 部署区块：「我的仓位」「治理」页从这里开始读日志（见 deployments/<chainId>.json 的 startBlock）。 */
-export const START_BLOCK = BigInt(process.env.NEXT_PUBLIC_START_BLOCK || "0");
+/** 部署区块：「我的仓位」「治理」页从这里开始读日志，来自 deployments/<chainId>.json 的 startBlock。 */
+export const START_BLOCK = deployment?.startBlock ?? 0n;
 const INITIAL_CHUNK = BigInt(process.env.NEXT_PUBLIC_LOG_CHUNK || "50000");
 const MIN_CHUNK = 500n;
 

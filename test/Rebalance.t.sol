@@ -265,6 +265,23 @@ contract RebalanceTest is BaseTest {
         core.rebalanceBudgets(Pool.A, Pool.B, 20e18);
     }
 
+    function testRebalanceRevertsInEmergencyPaused() public {
+        deal(address(tokenB), ops, 100e18);
+        vm.prank(ops);
+        tokenB.approve(address(core), 100e18);
+        vm.prank(ops);
+        core.fundRewards(Pool.A, 100e18);
+
+        vm.prank(ops);
+        core.pause();
+        vm.prank(ops);
+        core.enableEmergencyMode();
+
+        vm.prank(alice);
+        vm.expectRevert(DualPoolRewardEngine.WrongState.selector);
+        core.rebalanceBudgets(Pool.A, Pool.B, 20e18);
+    }
+
     function testRebalanceInPausedUsesPausedAt() public {
         deal(address(tokenB), ops, 864e18);
         vm.prank(ops);

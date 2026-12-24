@@ -39,7 +39,28 @@ npm run dev
 
 ## 环境变量
 
-见 `.env.local.example`。部署到测试网时设置 `NEXT_PUBLIC_CHAIN=sepolia`、RPC、Core 地址、`NEXT_PUBLIC_START_BLOCK`（取 `deployments/11155111.json` 里的 startBlock）、`NEXT_PUBLIC_LOGS_RPC_URL`（主 RPC 若是 Alchemy 免费版则必填）和 WalletConnect projectId。
+前端不读取 `deployments/*.json`，所有配置都来自环境变量（本地为 `.env.local`，模板见 `.env.local.example`；托管平台上就在平台后台配置）。`NEXT_PUBLIC_*` 变量在**构建时**写入页面，修改后必须重新构建和发布才会生效。
+
+| 变量 | 必填 | 取值来源 |
+|---|---|---|
+| `NEXT_PUBLIC_CHAIN` | 是 | `local` 或 `sepolia`，要和清单的 `chainId` 对应（31337 / 11155111） |
+| `NEXT_PUBLIC_RPC_URL` | 测试网必填 | 自己的 RPC 节点 |
+| `NEXT_PUBLIC_LOGS_RPC_URL` | 主 RPC 是 Alchemy 免费版时必填 | 支持大范围 `eth_getLogs` 的节点 |
+| `NEXT_PUBLIC_WC_PROJECT_ID` | 测试网必填 | WalletConnect projectId |
+| `NEXT_PUBLIC_ENABLE_FAUCET` | 否 | 测试网填 `true` |
+
+Core 地址和部署区块**不用配置**：`npm run dev` / `build` 前会自动从 `../deployments/<chainId>.json` 生成 `src/config/deployments.generated.ts`。目标是测试网而清单缺失时构建会直接失败。
+
+重新部署后的发布流程：部署脚本更新清单 → 提交清单 → 重新构建发布前端 → 打开治理页，能看到刚排期的提案即说明前后端一致。
+
+### 重新部署后的发布前核对
+
+重新部署合约后，清单会自动更新，前端变量不会跟着变。发布前逐项确认三者指向同一次部署：
+
+1. **变量与清单一致**：`NEXT_PUBLIC_CORE_ADDRESS` 等于清单的 `core`，`NEXT_PUBLIC_START_BLOCK` 等于清单的 `startBlock`，`NEXT_PUBLIC_CHAIN` 和 `chainId` 对应。
+2. **地址上确实有合约**：`cast code <core地址> --rpc-url <RPC>` 返回的不是 `0x`。
+3. **重新构建**：改完变量后重新执行 `npm run build`，或在托管平台上重新部署。
+4. **上线后验证**：打开治理页，能看到刚用 `Propose.s.sol` 排期的提案，就说明前端和脚本连的是同一套合约。
 
 ## 页面
 

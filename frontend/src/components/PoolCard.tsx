@@ -8,7 +8,7 @@ import { core } from "@/config/contracts";
 import type { Protocol } from "@/hooks/useProtocol";
 import { useTx } from "@/hooks/useTx";
 import { fmtAmount, fmtCompact, fmtDate, fmtDuration, fmtPercent, safeParse } from "@/lib/format";
-import { previewWithdrawB, type ProtocolPhase } from "@/lib/protocol";
+import { previewWithdrawB, type ProtocolPhase, minReceived } from "@/lib/protocol";
 import { AddTokenButton } from "./AddTokenButton";
 import { AmountInput } from "./AmountInput";
 import { Badge, Button, Card, Row, Tabs, TokenIcon } from "./ui";
@@ -93,7 +93,9 @@ export function PoolCard({
         ...c,
         functionName: pool === "A" ? "withdrawA" : "withdrawB",
         args: [amount],
-      });
+      },
+      { describeNet: (net) => `实际到账 ${fmtAmount(net, token.decimals)} ${token.symbol}` }
+      );
       if (ok) setInput("");
     }
   }
@@ -176,7 +178,20 @@ export function PoolCard({
               )
             }
           />
-          <Row label="预计到账" value={`${fmtAmount(preview.net, token.decimals)} ${token.symbol}`} />
+          {p.maxTransferFeeBP === 0n ? (
+            <Row label="到账" value={`${fmtAmount(preview.net, token.decimals)} ${token.symbol}`} />
+          ) : (
+            <>
+              <Row label="合约转出" value={`${fmtAmount(preview.net, token.decimals)} ${token.symbol}`} />
+              <Row
+                label="钱包至少收到"
+                value={`${fmtAmount(minReceived(preview.net, p.maxTransferFeeBP), token.decimals)} ${token.symbol}`}
+              />
+              <p className="pb-1 text-xs text-muted">
+                {token.symbol} 转账时可能被代币合约另行扣税（上限 {fmtPercent(p.maxTransferFeeBP)}），实际到账以交易结果为准。
+              </p>
+            </>
+          )}
           {preview.kind === "early" && (
             <p className="pb-1 text-xs text-warn">
               仍在锁仓期内（还剩 {fmtDuration(unlockLeft)}），罚金会进入奖励池。已赚取的奖励不受影响。

@@ -30,7 +30,7 @@ export function OpsPanel() {
   const op = useOperator();
   const now = useChainTime();
 
-  if (!core) return <Card>未配置合约地址（NEXT_PUBLIC_CORE_ADDRESS）。</Card>;
+  if (!core) return <Card>未找到当前链的部署清单，请先部署合约（本地运行 bash script/local-demo.sh）后重启 npm run dev</Card>;
   if (error) return <Card className="text-bad">读取协议数据失败：{error.message.split("\n")[0]}</Card>;
   if (!op.address) return <Notice title="请先连接运维钱包" body="运维面板只对持有运维权限（OPERATOR_ROLE）的地址开放。" />;
   if (!p || op.isLoading || now === 0n) return <Skeleton className="h-96" />;

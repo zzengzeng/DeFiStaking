@@ -98,8 +98,8 @@ EOF
 cat > frontend/.env.local <<EOF
 NEXT_PUBLIC_CHAIN=local
 NEXT_PUBLIC_RPC_URL=$RPC
-NEXT_PUBLIC_CORE_ADDRESS=$CORE
+
 NEXT_PUBLIC_ENABLE_FAUCET=true
-NEXT_PUBLIC_START_BLOCK=0
+
 EOF
 echo "✔ 完成，已写入 deployments/31337.json 和 frontend/.env.local。运行：cd frontend && npm run dev"

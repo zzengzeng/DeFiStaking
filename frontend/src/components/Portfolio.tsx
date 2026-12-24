@@ -28,7 +28,7 @@ export function Portfolio() {
   const { data: p } = useProtocol();
   const now = useChainTime();
 
-  if (!coreAddress) return <Card>请先配置 NEXT_PUBLIC_CORE_ADDRESS。</Card>;
+  if (!coreAddress) return <Card>未找到当前链的部署清单，请先部署合约（本地运行 bash script/local-demo.sh）后重启 npm run dev。</Card>;
 
   if (!isConnected) {
     return (
@@ -190,6 +190,11 @@ function HistoryTable({ p }: { p: Protocol }) {
                       {i.kind === "withdraw" && i.extra! > 0n && (
                         <div className="num text-xs text-warn">
                           {i.isEarly ? "提前退出罚金" : "手续费"} {fmtAmount(i.extra, t.decimals)}
+                        </div>
+                      )}
+                      {i.gross !== undefined && i.gross > i.amount && (
+                        <div className="num text-xs text-muted">
+                          合约转出 {fmtAmount(i.gross, t.decimals)}，转账税 {fmtAmount(i.gross - i.amount, t.decimals)}
                         </div>
                       )}
                       {i.kind === "emergency" && i.extra! > 0n && (
