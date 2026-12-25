@@ -16,6 +16,7 @@
 > - **§10.1 / §10.3**：`forceClaimAll` 降级兑付先到先得列为已知取舍，并修正"暂停超时允许部分兑付"的错误描述（暂停超时仅豁免 minClaim，仍为足额支付）（决策 L-2）。
 > - **§3 / §10.1 / §10.3**：明确 `MAX_REWARD_RATE` 为数量级护栏与重锚时长推导依据，而非经济上限，列入已知取舍，并新增排期年化监控（决策 L-3）。
 > - **§10.1**：明确坏账在正常操作下不可达（由排期整窗预留、同步扣减、调拨仅限闲置预算等机制保证，并由不变量持续验证），坏账逻辑保留为防御性兜底（决策 L-4）。
+> - **§3.2 / §7.4 / §8.2**：`shutdownFinalized` 明确为终止标志，两池本金均为 0 的 finalize 成功后再次调用以 `AlreadyFinalized` 回滚（与实现对齐，取代原"任何时候都可重复调用"的表述）；稳态前的重复调用仍须幂等；错误清单补充 `AlreadyFinalized`。
 >
 > **v1.1.18 修订说明（2026-12-09）**
 >
@@ -426,7 +427,7 @@ bool public shutdownMode;          // 停机模式标志，单向不可逆
 uint256 public pausedAt;           // 最近一次 pause 时间戳
 uint256 public unpauseAt;          // 最早允许 unpause 的时间戳
 uint256 public shutdownAt;         // 停机时间戳
-bool public shutdownFinalized;     // forceShutdownFinalize 首次达到稳态时置 true，仅用于完成事件去重，不参与资金计算
+bool public shutdownFinalized;     // forceShutdownFinalize 首次达到"两池均无本金"稳态时置 true；用于完成事件去重，并作为终止标志：置 true 后 finalize 以 AlreadyFinalized 回滚。不参与资金计算
 uint256 public terminalRewardTime; // Emergency激活时记录奖励冻结点；Shutdown沿用，不恢复
 uint256 public lastUnpauseTime;    // 最近一次 unpause 时间戳，用于再暂停冷却（设计决策 #2）
 uint256 public emergencyAt;        // Emergency 激活时间戳，用于超时停机判定（设计决策 #3）
@@ -1542,6 +1543,7 @@ function _restorePoolClock(PoolInfo storage pool, uint256 frozenAt, uint256 delt
 // SHUTDOWN_GRACE_PERIOD = 365 days、SHUTDOWN_DEADLOCK_BYPASS = 1095 days（§3.1）
 function forceShutdownFinalize() external onlyAdmin nonReentrant {
     require(shutdownMode, "NOT_SHUTDOWN");
+    require(!shutdownFinalized, "ALREADY_FINALIZED"); // 已达稳态，不再有可清扫残值（见"幂等与事件语义"）
     require(block.timestamp >= shutdownAt + SHUTDOWN_GRACE_PERIOD, "GRACE_PERIOD_NOT_MET");
     if (block.timestamp < shutdownAt + SHUTDOWN_DEADLOCK_BYPASS) {
         require(totalStakedA == 0 && totalStakedB == 0, "STILL_STAKED");
@@ -1589,7 +1591,7 @@ function forceShutdownFinalize() external onlyAdmin nonReentrant {
     if (trimmedA > 0) emit OrphanTrimmed(Pool.A, keptA + trimmedA, keptA, trimmedA, block.timestamp);
     if (trimmedB > 0) emit OrphanTrimmed(Pool.B, keptB + trimmedB, keptB, trimmedB, block.timestamp);
     emit ShutdownResidualSwept(protectedB, bookResidual, sweep, protocolResidualWrittenDown, block.timestamp);
-    // 完成事件仅在首次达到"无剩余本金、pending 已裁至 booked"稳态时发出，避免幂等重入重复宣告。
+    // 完成事件仅在首次达到"无剩余本金、pending 已裁至 booked"稳态时发出；置位后入口处 ALREADY_FINALIZED 拒绝再次调用。
     if (!shutdownFinalized && !hasRemainingStake) {
         shutdownFinalized = true;
         emit ProtocolShutdownComplete(block.timestamp);
@@ -1601,7 +1603,7 @@ function forceShutdownFinalize() external onlyAdmin nonReentrant {
 >
 > finalize后用户仍能提本金、领取保留奖励；该动作不是销毁合约或关闭用户退出。Emergency后不再有stake/compound，finalize至少在Shutdown满365天后执行，旧B仓位自然已超过90天最大锁期。Shutdown下已按单调性原则免罚金/免手续费/免没收，详见§7.4”退出”条目。
 >
-> 可再次调用finalize，但每次均须满足相同时间、计提、无badDebt及物理保护条件。第一次已清零的预算/费用不会重复计入残值；某池本金未全部退出前，该池完整pending继续保留。该池本金后续全部退出且已逐用户settle后，可再次finalize将该池pending裁至booked、按同样现金上限清扫真正orphan。recover不得提前裁剪pending，也不得把未settle债权当盈余；第三方捐赠不重启排期。
+> 在两池本金全部退出之前，可再次调用finalize，但每次均须满足相同时间、计提、无badDebt及物理保护条件。第一次已清零的预算/费用不会重复计入残值；某池本金未全部退出前，该池完整pending继续保留。该池本金后续全部退出且已逐用户settle后，可再次finalize将该池pending裁至booked、按同样现金上限清扫真正orphan。两池本金均为0的那次finalize执行成功后置 `shutdownFinalized = true`，此后再调用以 `AlreadyFinalized` 回滚（理由见"幂等与事件语义"）。recover不得提前裁剪pending，也不得把未settle债权当盈余；第三方捐赠不重启排期。
 
 > **门面接入（强制）**：`forceShutdownFinalize` 属 Admin 路径，必须经 ≥48h Timelock → `DualPoolStakingAdmin`（`onlyGovernanceTimelock`）→ Core `onlyRole(ADMIN_ROLE)`。门面与 `IDualPoolStakingAdmin` 必须提供该 wrapper（§2.1.1），不得遗漏，也不得改用通用 call。
 
@@ -1615,7 +1617,7 @@ function forceShutdownFinalize() external onlyAdmin nonReentrant {
 
 > **`feeRecipient` 防护（强制）**：当 `sweep > 0` 时，`feeRecipient` 必须非零且不等于 Core，否则回滚 `InvalidFeeRecipient`。`sweep == 0` 时不强制（无转账发生），但部署与运行检查仍应保证其非零。
 
-> **幂等与事件语义（强制）**：重复调用 finalize 必须幂等：已清零的预算/费用/orphan 不再重复计入、不再重复清扫。`ShutdownResidualSwept` 每次成功执行都可发出（可能 `swept = 0`）；`ProtocolShutdownComplete` 仅在首次达到"无剩余本金、pending 已裁至 booked"稳态时发出一次，由 `shutdownFinalized` 布尔状态去重。该状态字段不参与任何资金计算。
+> **幂等与事件语义（强制）**：达到稳态之前，重复调用 finalize 必须幂等：已清零的预算/费用/orphan 不再重复计入、不再重复清扫。`ShutdownResidualSwept` 每次成功执行都可发出（可能 `swept = 0`）；`ProtocolShutdownComplete` 仅在首次达到"无剩余本金、pending 已裁至 booked"稳态时发出一次，由 `shutdownFinalized` 布尔状态去重。**达到稳态后，finalize 以 `AlreadyFinalized` 回滚**。理由：稳态时两池本金为 0、pending 已裁至 booked、预算与手续费已清零、奖励速率为 0，且 Shutdown 下不能再注资或排期，此后不会产生任何新的可清扫残值，再次调用的结果必然是 `swept = 0`；明确回滚比静默成功更容易让调用方判断协议已经收尾。该状态字段只决定能否再次调用和是否发出完成事件，不参与任何资金计算。由测试 `testFinalizeRevertsWhenAlreadyFinalized` 验证。
 
 > **`protocolResidualWrittenDown` 策略（明确）**：采用容错模式——finalize 允许在既有物理缺口（`badDebt == 0` 但 `balanceB < required`）存在时执行，但缺口只能由协议残值承担；`balanceB < protectedB` 时整体回滚。写减必须通过 `ShutdownResidualSwept.protocolResidualWrittenDown` 与 P0 监控暴露，不得静默。若治理选择严格模式，可在 finalize 前额外 `require(balanceB >= required)`。
 
@@ -1733,8 +1735,6 @@ event EmergencyWithdrawn(
 );
 
 // ── 管理员与系统操作事件 ──────────────────────────────────────────────────
-// RewardNotified仅保留旧ABI记录；修订后的fund与schedule用独立事件，不混用旧语义。
-event RewardNotified(Pool indexed pool, uint256 amount, uint256 duration, uint256 rate);
 event RewardsFunded(Pool indexed pool, address indexed sender, uint256 amount, uint256 received, uint256 currentTime);
 event RewardScheduled(Pool indexed pool, uint256 effectiveDuration, uint256 newRate, uint256 time, uint256 periodFinish);
 event RewardReanchored(Pool indexed pool, bool wasActive, uint256 duration, uint256 newRate, uint256 time, uint256 periodFinish);
@@ -1757,6 +1757,11 @@ event BadDebtResolved(Pool indexed pool, uint256 amount, uint256 at);
 event BadDebtResolvedTotal(uint256 totalRepaid, uint256 at);
 event InsufficientBudget(Pool indexed pool, uint256 shortfall, uint256 currentTime); 
 event TokenRecovered(address indexed token,address indexed to, uint256 amount);
+event FeesClaimed(address indexed sender, address indexed feeRecipient, uint256 amount, uint256 currentTime);
+event ResidualWrittenDown(uint256 amount, uint256 cumulative, uint256 time);
+event OutboundTransfer(address token, address to, uint256 grossAmount, uint256 netReceived);
+// ── 角色事件（DualPoolRoles）──
+event AdminUpdated(address indexed oldAdmin, address indexed newAdmin);
 // 资金覆盖异常没有对应的事件，违反时交易以 InvariantViolation 回滚，监控方式见 §10.3。
 
 // ── 治理门面事件（DualPoolStakingAdmin）──────────────────────────────────
@@ -1776,7 +1781,7 @@ event MaxTVLCapUpdated(Pool indexed pool, uint256 oldCap, uint256 newCap, uint25
 event MinStakeAmountUpdated(Pool indexed pool, uint256 oldAmount, uint256 newAmount, uint256 currentTime);
 event RewardDurationUpdated(Pool indexed pool, uint256 oldRewardDuration, uint256 newRewardDuration, uint256 currentTime);
 event MinEarlyExitAmountBUpdated(uint256 oldEarlyExitAmount, uint256 newEarlyExitAmount, uint256 currentTime);
-
+event MaxTransferFeeBPUpdated(uint256 oldMaxTransferFeeBP, uint256 newMaxTransferFeeBP, uint256 currentTime);
 ```
 
 **事件语义修订**：`ForceClaimedAll.rewardsA/rewardsB` 表示支付后仍保留在用户rewards中的债权，**不表示已放弃**；实际支付才减少pending/booked，不因部分付款减少badDebt。零支付回滚，不发成功事件；健康Normal跨池足额领取仍逐池检查minClaim，只有坏账/Shutdown/暂停超时路径豁免该门槛。索引器、前端与ABI须随实现更新，不能沿用旧版”未付即没收”的解释。
@@ -1785,7 +1790,7 @@ event MinEarlyExitAmountBUpdated(uint256 oldEarlyExitAmount, uint256 newEarlyExi
 
 `EmergencyModeActivated` / `ShutdownActivated` 记录真实触发时间；前端/监控同时读取公开 `terminalRewardTime` 作为永久计息截止点。emit后再revert的事件不会留在链上，监控必须主动读状态与失败交易。
 
-`OutboundTransfer(address token,address to,uint256 grossAmount,uint256 netReceived)`由 `_transferGross` 发出（定义于 `DualPoolRewardEngine`）并纳入调用日志索引；`UserModuleUpdated`、`AdminModuleUpdated`、`SuperAdminTransferred` 及 AccessControl 角色事件沿用/新增既有风格 ABI。**`FeesClaimed` 的完整签名仍待核对既有 ABI，定稿前不得视为冻结；至少须记录 `(address indexed recipient, uint256 amount, uint256 at)` 三项信息。** 最小提前退出额、最大转账损耗等setter也须记录新旧值，不能只改状态而无可索引记录。
+`OutboundTransfer(address token,address to,uint256 grossAmount,uint256 netReceived)`由 `_transferGross` 发出（定义于 `DualPoolRewardEngine`）并纳入调用日志索引；`UserModuleUpdated`、`AdminModuleUpdated`、`SuperAdminTransferred` 及 AccessControl 角色事件沿用/新增既有风格 ABI。**FeesClaimed(address indexed sender, address indexed feeRecipient, uint256 amount, uint256 currentTime) 已冻结，由 AdminModule 在手续费结转时发出。 `(address indexed recipient, uint256 amount, uint256 at)` 三项信息。** 最小提前退出额、最大转账损耗等setter也须记录新旧值，对应 MaxTransferFeeBPUpdated, 不能只改状态而无可索引记录。
 
 **`EmergencyWithdrawn` 字段说明**：`principal` 为退回的本金（A 池为 TokenA wei，B 池为 TokenB wei）；`rewardsRetained` 为退出时保留在账上的奖励，停机后可领取。
 
@@ -1818,6 +1823,7 @@ error UnpauseCooldownActive(uint256 unpauseAt);
 error RepauseCooldownActive(uint256 availableAt);
 error EmergencyTimeoutNotReached(uint256 availableAt);
 error InvariantViolation(uint256 actual, uint256 required);
+error AlreadyFinalized();
 
 // ── 权限与模块 ────────────────────────────────────────────
 error SelfTransferForbidden();
@@ -1826,6 +1832,13 @@ error RenounceForbidden(bytes32 role, address callerConfirm);
 error RenounceOwnershipForbidden();
 error ModuleNotSet();
 error ModuleNotContract();
+error NotCurrentAdmin(address account);  
+error DirectCallForbidden(); 
+
+// ── 治理门面（DualPoolStakingAdmin）──────────────────────
+error NotGovernanceTimelock();  // 非 48h Timelock 调用治理函数
+error NotSuperTimelock();       // 非 72h Timelock 调用超级权限函数
+error SameAddress();            // 构造时两把 Timelock 地址相同
 
 // ── 部署构造 ──────────────────────────────────────────────
 error SameToken();
@@ -1891,6 +1904,7 @@ error InsufficientFreeBudget();
 error NotShutdown();
 error GracePeriodNotMet();
 error StillStaked();
+error AlreadyFinalized();        // 已达稳态（shutdownFinalized == true）后再次调用 finalize
 error UserLiabilitiesUnfunded();
 error PrincipalADeficit();
 
@@ -1901,13 +1915,12 @@ error CannotRecoverStakedTokenA();
 error NoExcessTokenB();
 error ExceedsExcess();
 
-// ── 预留：resolveBadDebt 待实现时启用（§7.5）───────────────
+// ── 坏账偿还 resolveBadDebt（§7.5）───────────────
 error InvalidPayer();
-error UserLiabilitiesUnfunded();
-error UnexpectedSenderDebit();
+error NoBadDebt(); 
 ```
 
-> **实现一致性说明**：本节错误名与当前实现（`src/core/*.sol`）。正文伪代码中出现的字符串错误消息（如 `"BAD_DEBT_EXISTS"`、`"PAUSED"`）仅用于说明语义，规范错误名以本节为准。
+> **实现一致性说明**：本节错误名与当前实现（src/core/*.sol、src/governance/*.sol）保持一致。正文伪代码中出现的字符串错误消息（如 `"BAD_DEBT_EXISTS"`、`"PAUSED"`）仅用于说明语义，规范错误名以本节为准。
 
 > **部署角色交接（Core + 模块 + 门面）**：标准顺序为
 > 1. 部署 48h / 72h 两个 `TimelockController`，配置 proposer / executor / canceller，`minDelay` 分别为 ≥48h / ≥72h。
