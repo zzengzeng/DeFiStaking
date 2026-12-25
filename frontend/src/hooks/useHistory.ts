@@ -11,7 +11,7 @@ import {netReceivedFromLogs} from "./useTx";
 
 /**
  * 用户的链上操作记录：直接读取合约事件（eth_getLogs），不依赖后端或 The Graph。
- * 从部署区块（NEXT_PUBLIC_START_BLOCK）查到最新区块，分段逻辑见 lib/logs.ts。
+ * 从部署区块（deployments/<chainId>.json 的 startBlock）查到最新区块，分段逻辑见 lib/logs.ts。
  */
 
 /** 回执不会变，读过就缓存。 */

@@ -57,9 +57,9 @@ Core 地址和部署区块**不用配置**：`npm run dev` / `build` 前会自�
 
 重新部署合约后，清单会自动更新，前端变量不会跟着变。发布前逐项确认三者指向同一次部署：
 
-1. **变量与清单一致**：`NEXT_PUBLIC_CORE_ADDRESS` 等于清单的 `core`，`NEXT_PUBLIC_START_BLOCK` 等于清单的 `startBlock`，`NEXT_PUBLIC_CHAIN` 和 `chainId` 对应。
+1. **变量与清单一致**：确认 deployments/<chainId>.json 是这次部署生成的、已经提交。
 2. **地址上确实有合约**：`cast code <core地址> --rpc-url <RPC>` 返回的不是 `0x`。
-3. **重新构建**：改完变量后重新执行 `npm run build`，或在托管平台上重新部署。
+3. **重新构建**：重新执行 `npm run build`，或在托管平台上重新部署。
 4. **上线后验证**：打开治理页，能看到刚用 `Propose.s.sol` 排期的提案，就说明前端和脚本连的是同一套合约。
 
 ## 页面
