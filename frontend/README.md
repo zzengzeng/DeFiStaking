@@ -1,14 +1,3 @@
-下面是调整后的完整版本，可以直接覆盖 `frontend/README.md`。改了这几处：
-
-- 目录表的 `src/config` 一行，不再说"只需配置 Core 地址"；
-- 本地运行里，local-demo 注释改成"写入两个文件"；
-- 环境变量第一段补回了反引号，粗体也放回了正确位置；
-- 把"Core 地址不用配置"那段并进开头，去掉重复；
-- 核对清单里的"三者"写明具体指什么。
-
-（`script/local-demo.sh:3` 那行注释在另一个文件里，需要你另外改。）
-
-````markdown
 # DualPool Staking 前端
 
 Next.js 16 (App Router) + wagmi 2 + viem + RainbowKit + TanStack Query + Tailwind 4。
@@ -81,6 +70,3 @@ npm run dev
 - `/ops` 运维：只对持有 `OPERATOR_ROLE` 的钱包显示入口。奖励预算余量与续期提醒、注资（授权 + `fundRewards`）、暂停、紧急模式（需输入确认文字）
 
 修改参数用仓库根目录的 `script/gov/Propose.s.sol`（用法见文件头注释），提案排期后会自动出现在治理页。
-````
-
-我还把小节标题"环境变量"改成了"配置"，因为这一节现在讲的两类来源里，只有一类是环境变量。如果你想保留原来的标题也可以，内容不受影响。
