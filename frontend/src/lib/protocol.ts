@@ -58,7 +58,12 @@ export function effectiveTime(s: ProtocolState, now: bigint): bigint {
 /**
  * 预估用户当前奖励 = 已确权 rewards + 按最新指数计算的未结算部分。
  * 与合约 _accrueSlice 一致：按最多 30 天分段，每段 floor(rate*dt*PRECISION/totalStaked) 后累加，
- * 而不是整段一次算完，否则会比实际到账多出几个最小单位。
+ * 而不是整段一次算完，否则会比实际到账多出几个最小单位（评审 T9）。
+ *
+ * 这里不套合约的 MAX_CATCHUP_ITERATIONS（50 段）上限：合约里这个上限只限制单笔交易的 gas，
+ * 用户操作要求一次追平（否则回滚 CatchUpIncomplete），追不平时由他人分笔推进，最终到账仍是全部分段之和。
+ * 预估展示的是"最终能领多少"，所以算满全部分段。实际上 target 不超过 periodFinish，
+ * 单个窗口最长 365 天（约 13 段），也碰不到 50 段。
  */
 export function previewRewards(pool: PoolInfo, user: UserInfo, effTime: bigint): bigint {
   let acc = pool.accRewardPerToken;
