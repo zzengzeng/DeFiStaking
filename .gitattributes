@@ -1,2 +1,5 @@
 # Keep Solidity sources LF on every OS so `forge fmt --check` matches CI.
 *.sol text eol=lf
+# Shell scripts must stay LF: with core.autocrlf=true a Windows checkout would
+# otherwise get CRLF and bash fails with "$'\r': command not found".
+*.sh text eol=lf

@@ -110,8 +110,9 @@ src/
 test/              单元测试、审计回归、不变量测试（Normal / Shutdown / ShutdownExit 三套 handler）
 script/
   DeployDualPool.s.sol     部署时间锁 + 模块 + Core + 门面，完成角色交接并逐项断言
-  gov/Propose.s.sol        通用治理提案：schedule / execute / cancel / status
+  gov/Propose.s.sol        通用治理提案：schedule / execute / cancel / status；MODE=resolveBadDebt 为补坏账批量提案
   local-demo.sh            本地 anvil 一键部署演示环境
+  demo-bad-debt.sh         本地 anvil 补坏账演示：造坏账 → 时间锁批量提案 → 执行 → 核对
   check-storage-layout.*   存储布局检查（CI 使用）
 deployments/       各链部署地址
 snapshots/         存储布局快照
@@ -142,6 +143,8 @@ bash script/local-demo.sh
 # 终端 3：前端
 cd frontend && npm install && npm run dev
 ```
+
+可选：在终端 2 继续运行 `bash script/demo-bad-debt.sh [A|B] [金额 TKB]`，演示补坏账全流程。坏账在正常流程中不可达（PRD 决策 L-4），脚本用 `anvil_setStorageAt` 把池子的 `badDebt` 和 `totalPending` 同时加上该金额来模拟，再经治理时间锁补上并核对余额。造出的 pending 没有对应用户，演示完请重启 anvil。
 
 打开 <http://localhost:3000>，连接钱包时选「Anvil 测试账户」即可免插件体验。
 
@@ -187,6 +190,21 @@ CALLDATA=$(cast calldata "scheduleRewards(uint8,uint256)" 0 2592000) \
 # 查看状态 / 48 小时后执行（执行人不限）
 CALLDATA=... ACTION=status  forge script script/gov/Propose.s.sol --rpc-url $SEPOLIA_RPC_URL
 CALLDATA=... ACTION=execute forge script script/gov/Propose.s.sol --rpc-url $SEPOLIA_RPC_URL --private-key <任意有 ETH 的私钥> --broadcast
+```
+
+**补坏账**要时间锁连发两笔：先 `tokenB.approve(core, 金额)`，再门面 `resolveBadDebt(金额)`（付款人固定是治理时间锁，Core 从它账上划走 TokenB）。用 `MODE=resolveBadDebt`，脚本会自己拼出这两笔，走 `scheduleBatch` / `executeBatch`：
+
+```bash
+# 1. 先给治理时间锁转够 TokenB（谁转都可以）
+cast send $TOKEN_B "transfer(address,uint256)" $TIMELOCK_GOV 10ether --private-key <持币地址私钥> --rpc-url $SEPOLIA_RPC_URL
+
+# 2. 排期（预检会检查时间锁余额，并按顺序模拟两笔调用）
+MODE=resolveBadDebt AMOUNT=10000000000000000000 \
+  forge script script/gov/Propose.s.sol --rpc-url $SEPOLIA_RPC_URL --private-key $GOV_PROPOSER_PRIVATE_KEY --broadcast
+
+# 3. 48 小时后执行：MODE / AMOUNT / SALT 必须与排期时完全一致，否则算出的提案 id 对不上
+MODE=resolveBadDebt AMOUNT=10000000000000000000 ACTION=execute \
+  forge script script/gov/Propose.s.sol --rpc-url $SEPOLIA_RPC_URL --private-key <任意有 ETH 的私钥> --broadcast
 ```
 
 模块升级、更换角色用 `TIMELOCK=super`（72 小时）。排期后的提案会出现在前端「治理」页，显示参数变化和倒计时，到期后任何人都可以点"执行"。
