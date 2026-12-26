@@ -112,8 +112,8 @@ contract Propose is Script {
                 TimelockController.scheduleBatch, (c.targets, c.values, c.datas, bytes32(0), c.salt, delay)
             )
             : abi.encodeCall(
-                TimelockController.schedule, (c.targets[0], c.values[0], c.datas[0], bytes32(0), c.salt, delay)
-            );
+                    TimelockController.schedule, (c.targets[0], c.values[0], c.datas[0], bytes32(0), c.salt, delay)
+                );
         console2.log("--- For Safe Transaction Builder ---");
         console2.log("to:   ", address(c.tl));
         console2.log("value: 0");
