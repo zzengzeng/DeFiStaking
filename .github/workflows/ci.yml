@@ -53,6 +53,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
-      - run: npx tsc --noEmit
+      # LayoutProps 等路由类型由 Next 生成在 .next/types，干净环境要先 typegen 再 tsc
+      - run: npm run typecheck
       - run: npm test
       - run: npm run build      

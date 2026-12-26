@@ -12,6 +12,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "typecheck": "next typegen && tsc --noEmit",
     "gen:abi": "node scripts/gen-abi.mjs"
   },
   "dependencies": {
