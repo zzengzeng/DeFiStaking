@@ -1,4 +1,10 @@
-# ERC20 (Staking) 协议需求规格说明书 v1.2.0
+# ERC20 (Staking) 协议需求规格说明书 v1.2.1
+
+> **v1.2.1 修订说明（2026-12-26，评审 2026-12 轮 N3）**
+>
+> - **§3.1 / §4.5**：明确速率上限策略——`scheduleRewardsX` 超cap回滚（时长由治理填写，可改参数），`reanchorRewardsX` 超cap clamp（无可调参数）；补充大预算（`> MAX_REWARD_RATE_X × MAX_REWARD_DURATION`）须走 `reanchorRewardsX`。
+> - **§4.5 / §8.1**：新增 `RewardRateCapped` 事件，重锚截断时发出，标明请求速率、实际速率与顺延到下一期的预算。
+> - **§10.4**：F02 补充截断事件与对应测试。
 
 > **v1.2.0 修订说明（2026-12-11）**
 >
@@ -374,7 +380,7 @@ require(balanceB > requiredB, "NO_EXCESS_TOKEN_B");
 | `MAX_CATCHUP_ITERATIONS` | uint256 | 50 | 单次调用的最大计提分片数；业务入口未完整推进时回滚，公开 crank 可分批保留进度 |
 | `MAX_REWARD_DURATION` | uint256 | **365 days** | 治理指定奖励周期上限；旧notify已改为只注资 |
 | `MIN_REWARD_DURATION` | uint256 | **1 days** | 治理指定奖励周期下限；治理重锚的微排放例外见§4.5 |
-| `MAX_REWARD_RATE_A / B` | uint256 | 派生上界 | 由构造函数参数 **`maxTotalSupplyBForRewardRateCap`（>0，部署时一次性写入）** 与 `MAX_APR_BP`、`SECONDS_PER_YEAR` 推导；当前部署无正常setter，**禁止**使用运行时 `rewardTokenB.totalSupply()` 改变上界。**定位为数量级护栏（决策 L-3）**：防止治理误填离谱数值（例如多写数个零），**不作为经济上限**，通常远高于真实排期。同时作为 §4.5 重锚在排期已结束时推导发放时长的依据（`duration = ceil(budget / MAX_REWARD_RATE_X)`，限制在 `[MIN_REWARD_DURATION, MAX_REWARD_DURATION]`）。真正的发放约束是预算覆盖检查（`rate × duration ≤ availableRewards`）、`MIN_REWARD_DURATION` 与 48h Timelock 预告。 |
+| `MAX_REWARD_RATE_A / B` | uint256 | 派生上界 | 由构造函数参数 **`maxTotalSupplyBForRewardRateCap`（>0，部署时一次性写入）** 与 `MAX_APR_BP`、`SECONDS_PER_YEAR` 推导；当前部署无正常setter，**禁止**使用运行时 `rewardTokenB.totalSupply()` 改变上界。**定位为数量级护栏（决策 L-3）**：防止治理误填离谱数值（例如多写数个零），**不作为经济上限**，通常远高于真实排期。同时作为 §4.5 重锚在排期已结束时推导发放时长的依据（`duration = ceil(budget / MAX_REWARD_RATE_X)`，限制在 `[MIN_REWARD_DURATION, MAX_REWARD_DURATION]`）。真正的发放约束是预算覆盖检查（`rate × duration ≤ availableRewards`）、`MIN_REWARD_DURATION` 与 48h Timelock 预告。超cap时：`scheduleRewardsX` 回滚，`reanchorRewardsX` clamp 并发出 `RewardRateCapped`（见 §4.5）。 |
 | `MAX_MIN_CLAIM_AMOUNT` | uint256 | 1e17 wei | `minClaimAmount` setter 上限 |
 | `CLAIM_COOLDOWN` | uint256 | **24 hours** | Claim / Compound / forceClaim 共享冷却；**不可调**（constant/immutable），变更需升级模块或重新部署 |
 | `FEE_TIER_1` | uint256 | **90 days** | Pool B Mature 提现费率第一档边界：`holdingDuration < FEE_TIER_1` 用 `withdrawFeeBP` |
@@ -790,9 +796,11 @@ $$
 
 该公式限制每秒TokenB排放量，不能据此声称实际用户APR不超过200%；B池实际本金、A/B计价关系另行影响收益展示。
 
-治理重锚超过速率上限时clamp并保留余额；显式指定时长的治理排期仍可因超cap回滚。新速率仅以完整结算后的`availableRewards`为资金基数，旧周期leftover已包含其中，不得再相加；注资与排期接口按§6.2分离。
+治理重锚超过速率上限时clamp并保留余额；显式指定时长的治理排期仍可因超cap回滚。区分理由：`scheduleRewardsX` 的时长由治理填写，超cap回滚能提示治理改参数；`reanchorRewardsX` 不接收参数、速率由链上状态推算，回滚会让该入口在最需要时不可用，故改为clamp。**大预算排期**：当 `availableRewardsX > MAX_REWARD_RATE_X × MAX_REWARD_DURATION` 时，任何时长的 `scheduleRewardsX` 都必然回滚 `InvalidRate`，应在无活跃窗口时使用 `reanchorRewardsX`（按过期窗算法取 `MAX_REWARD_DURATION`、速率取cap，余额留待下一期）。新速率仅以完整结算后的`availableRewards`为资金基数，旧周期leftover已包含其中，不得再相加；注资与排期接口按§6.2分离。
 
 > **事件区分（强制）**：`reanchorRewardsX` 不得复用 `RewardScheduled`。必须发出 `RewardReanchored(Pool indexed pool, bool wasActive, uint256 duration, uint256 newRate, uint256 time, uint256 periodFinish)`，其中 `wasActive = remainingTime > 0`，使索引器与监控能区分"新建排期"与"重锚"，并单独统计降速与结束时间前移。`scheduleRewardsX` 继续使用 `RewardScheduled`，两者不得混用。
+
+> **截断信号（强制）**：优先级 2 或 3 中，若截断前速率（分支 2 为 `rawRate`，分支 3 为 `floor(B / duration)`）大于 `MAX_REWARD_RATE_X`，须在 `RewardReanchored` 之后额外发出 `RewardRateCapped(Pool indexed pool, uint256 requestedRate, uint256 appliedRate, uint256 carriedOver)`，其中 `carriedOver = availableRewardsX − appliedRate × duration`，表示留在预算中、本窗口不发放的数额。微排放分支不发出。索引器、前端与监控不得假设重锚后预算会在本窗口内全部发放。由测试 `testReanchorCapsLargeBudgetAndEmitsRewardRateCapped`、`testReanchorActiveWindowClampEmitsRewardRateCapped`、`testReanchorWithinCapDoesNotEmitRewardRateCapped` 验证。
 
 ### 4.6 FOT（Fee-On-Transfer）税费承担原则
 
@@ -1338,7 +1346,7 @@ emit RewardScheduled(Pool.X, effectiveDuration, newRate, T, periodFinishX);
 
 > **`MAX_REWARD_RATE_X` 上界**：须使用部署时一次性写入的 **`maxTotalSupplyBForRewardRateCap`**（见§3.1）按附录公式推导，禁止使用运行时`rewardTokenB.totalSupply()`。旧周期leftover及carryStranded已包含在available，不再重复相加，也不重复增加available；已确权pending不能重新排期。
 
-`reanchorRewardsA/B()`同属≥48h治理，仅Normal/Paused可用，先完整结算两池并确认两池badDebt清零及B物理覆盖正常，再按§4.5保留的活跃窗口或过期窗口算法处理现有预算；活跃窗按原remainingTime重算，rawRate为0时使用原1 wei/秒微排放，过期窗按ceil选时长后重新floor速率。该入口**忽略**`rewardDurationX`、不接收时长参数；**目标池`availableRewards == 0`时回滚`NoRewardBudget`**；**活跃窗口重锚不得改变剩余时长**（只能保持原`remainingTime`或在预算不足时缩短），需要改变时长须先`cancelRewardScheduleX`再`scheduleRewardsX`。该入口中的微排放可短于1天，是显式schedule周期下限的既有例外，且会**提前结束**活跃窗口（`periodFinish` 从 `T+remainingTime` 变为 `T+budget`），前端与公告须披露；不改变治理等待期限。成功时发出 `RewardReanchored`（见§8.1），不得复用 `RewardScheduled`。`cancelRewardScheduleA/B()`仅Normal/Paused可用，先完整结算，再将rate设0、finish与lastUpdate设T，未确权预算保留available。**不要求 badDebt 清零**——cancel 不移动任何资金、不新增任何排放承诺，坏债时反而更需要立即停止排放以防止继续 accrue（与 §10.3 显式列举的 recover/rebalance 阻断策略一致）。**当 `availableRewards == 0` 但周期仍活跃（`periodFinish > _effectiveTime()`）时允许执行**，event `RewardScheduleCancelled` 的 `remainingBudget = 0`；仅当 `periodFinish ≤ _effectiveTime()` 时（无活跃排放承诺可取消）回滚 `NoActiveWindow`。三种排期入口均不得由用户路径、Operator、注资或回流预算间接调用。
+`reanchorRewardsA/B()`同属≥48h治理，仅Normal/Paused可用，先完整结算两池并确认两池badDebt清零及B物理覆盖正常，再按§4.5保留的活跃窗口或过期窗口算法处理现有预算；活跃窗按原remainingTime重算，rawRate为0时使用原1 wei/秒微排放，过期窗按ceil选时长后重新floor速率。该入口**忽略**`rewardDurationX`、不接收时长参数；**目标池`availableRewards == 0`时回滚`NoRewardBudget`**；**活跃窗口重锚不得改变剩余时长**（只能保持原`remainingTime`或在预算不足时缩短），需要改变时长须先`cancelRewardScheduleX`再`scheduleRewardsX`。该入口中的微排放可短于1天，是显式schedule周期下限的既有例外，且会**提前结束**活跃窗口（`periodFinish` 从 `T+remainingTime` 变为 `T+budget`），前端与公告须披露；不改变治理等待期限。成功时发出 `RewardReanchored`（见§8.1），不得复用 `RewardScheduled`；速率被cap截断时另发 `RewardRateCapped`（见§4.5）。`cancelRewardScheduleA/B()`仅Normal/Paused可用，先完整结算，再将rate设0、finish与lastUpdate设T，未确权预算保留available。**不要求 badDebt 清零**——cancel 不移动任何资金、不新增任何排放承诺，坏债时反而更需要立即停止排放以防止继续 accrue（与 §10.3 显式列举的 recover/rebalance 阻断策略一致）。**当 `availableRewards == 0` 但周期仍活跃（`periodFinish > _effectiveTime()`）时允许执行**，event `RewardScheduleCancelled` 的 `remainingBudget = 0`；仅当 `periodFinish ≤ _effectiveTime()` 时（无活跃排放承诺可取消）回滚 `NoActiveWindow`。三种排期入口均不得由用户路径、Operator、注资或回流预算间接调用。
 
 > **同 batch `cancel + schedule` 的边界（明确）**：`cancelRewardScheduleX` 在活跃窗口也允许执行，取消后 `periodFinishX == T`；因此在同一 `Timelock.executeBatch` 内先 cancel 再 `scheduleRewardsX` 在技术上会绕过 §4.5 对活跃窗口 `remainingTime` 与速率 clamp 的约束，等价于任意重排。本规范将其定义为**治理显式重排授权**：允许，但必须满足——① 在上线文档与治理 runbook 中单列该路径；② 监控对同一交易内同池的 `RewardScheduleCancelled` 紧接 `RewardScheduled` 组合发出告警；③ 若治理选择严格模式，门面须在同一交易内对同一池拒绝 cancel 后立即 schedule（例如使用 transient storage 标记），迫使走 `reanchorRewardsX`。不得在不声明的情况下同时声称"活跃窗不得覆盖"又允许同 batch 绕过。
 
@@ -1621,7 +1629,7 @@ function forceShutdownFinalize() external onlyAdmin nonReentrant {
 
 > **`protocolResidualWrittenDown` 策略（明确）**：采用容错模式——finalize 允许在既有物理缺口（`badDebt == 0` 但 `balanceB < required`）存在时执行，但缺口只能由协议残值承担；`balanceB < protectedB` 时整体回滚。写减必须通过 `ShutdownResidualSwept.protocolResidualWrittenDown` 与 P0 监控暴露，不得静默。若治理选择严格模式，可在 finalize 前额外 `require(balanceB >= required)`。
 
-> ** 按池裁剪（明确）**：keptX 只看本池 totalStakedX：有本金则 keptX = totalPendingX，无本金则 keptX = bookedUserRewardsX。理由有两条。一是 totalPendingX 只由 _updateGlobalX 按 totalStakedX 计提，与另一池无关。二是「orphan 裁剪前提」已经保证 totalStakedX == 0 ⇒ 本池不存在未 settle 的合法债权。跨池保留不增加用户保护，只会在另一池有残留仓位时一直锁住已证明无人拥有的 orphan。hasRemainingStake 只决定是否发出 ProtocolShutdownComplete，不参与资金计算。由测试 testFinalizeTrimsOnlyPoolWithoutStake 保证。
+> **按池裁剪（明确）**：keptX 只看本池 totalStakedX：有本金则 keptX = totalPendingX，无本金则 keptX = bookedUserRewardsX。理由有两条。一是 totalPendingX 只由 _updateGlobalX 按 totalStakedX 计提，与另一池无关。二是「orphan 裁剪前提」已经保证 totalStakedX == 0 ⇒ 本池不存在未 settle 的合法债权。跨池保留不增加用户保护，只会在另一池有残留仓位时一直锁住已证明无人拥有的 orphan。hasRemainingStake 只决定是否发出 ProtocolShutdownComplete，不参与资金计算。由测试 testFinalizeTrimsOnlyPoolWithoutStake 保证。
 
 > **宽限与旁路时钟（强制）**：365 天与 1095 天均按真实 `block.timestamp` 计算，不得使用 `_effectiveTime()`、`terminalRewardTime` 或 `pausedAt`；`shutdownMode == true ⇒ shutdownAt != 0` 为状态不变量。
 
@@ -1738,6 +1746,7 @@ event EmergencyWithdrawn(
 event RewardsFunded(Pool indexed pool, address indexed sender, uint256 amount, uint256 received, uint256 currentTime);
 event RewardScheduled(Pool indexed pool, uint256 effectiveDuration, uint256 newRate, uint256 time, uint256 periodFinish);
 event RewardReanchored(Pool indexed pool, bool wasActive, uint256 duration, uint256 newRate, uint256 time, uint256 periodFinish);
+event RewardRateCapped(Pool indexed pool, uint256 requestedRate, uint256 appliedRate, uint256 carriedOver); // 重锚速率被截断时发出；carriedOver 留在 availableRewards（§4.5）
 event RewardScheduleCancelled(Pool indexed pool, uint256 remainingBudget, uint256 at);
 event PoolCatchUpCranked(Pool indexed pool, uint256 lastUpdateTime, bool isCatchUp, uint256 currentTime);
 event BudgetRebalanced(Pool indexed from, Pool indexed to, uint256 amount, uint256 at);
@@ -2048,7 +2057,7 @@ error NoBadDebt();
 | 项目 | 文档目标 | 当前状态 / 验收要求 |
 | --- | --- | --- |
 | F01 奖励取整 | §4.1/§4.2：每步保守预留，完整累计债权有覆盖 | ✅ **已实现**；`DualPoolRewardEngine._accrueSlice` 中指数增量 `deltaAcc` 向下取整（不超发），`totalPending` 预留按 `Math.Rounding.Ceil` 向上取整（保守覆盖债权）；测试验证 3 wei 质押、1 wei/秒场景 |
-| F02 窗口重锚（活跃/过期） | §4.5：仅治理重锚，最终rate×duration不得超过预算 | ✅ **已实现**；`DualPoolAdminModule.reanchorRewards` 覆盖活跃/过期/微排放分支；`NoRewardBudget` 回滚已实现 |
+| F02 窗口重锚（活跃/过期） | §4.5：仅治理重锚，最终rate×duration不得超过预算 | ✅ **已实现**；`DualPoolAdminModule.reanchorRewards` 覆盖活跃/过期/微排放分支；`NoRewardBudget` 回滚已实现；超cap clamp 时发出 `RewardRateCapped`（评审 N3，测试 `testReanchorCapsLargeBudgetAndEmitsRewardRateCapped`） |
 | F03 暂停时钟 | §4.1/§4.5/§7.2：冻结时间、活跃窗口平移一次 | ✅ **已实现**；`unpause()` 中 `_restorePoolClock` 平移活跃窗口；暂停中 `fundRewards` 回滚（状态守卫） |
 | 长闲置与补款 | 活跃/过期完整catch-up；完整确权后补款不重复加pending | ✅ **已实现**；`_advanceGlobal` 支持 MAX_CATCHUP_ITERATIONS 分片；`resolveBadDebt` 补款不增加 pending |
 | F04 退出状态机 | §5/§7：Emergency与Shutdown退出守卫一致且可达 | ✅ **已实现**；`withdrawA/B`、`emergencyWithdrawA/B` 状态守卫与 PRD 一致；Shutdown 下忽略 `paused` |

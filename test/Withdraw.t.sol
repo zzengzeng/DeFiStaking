@@ -543,6 +543,57 @@ contract WithdrawTest is BaseTest {
         assertEq(requiredAfter - tokenB.balanceOf(address(core)), deficit, "deficit unchanged");
     }
 
+    /// T4/T5 验收 3：停机后存在奖励账目缺口，用户仍能全额退本；全员退出后，宽限期（365 天）一满即可 finalize，
+    /// 不必等到死锁旁路的 1095 天。缺口由残值侧核销（ResidualWrittenDown），用户已记账的奖励完整保留、finalize 后仍可领取。
+    function testShutdownFinalizeAfterAllExitAtGraceNotDeadlock() public {
+        uint256 stakeAmount = 100e18;
+        uint256 deficit = 5e18;
+        vm.prank(alice);
+        core.setFeeRecipient(treasury);
+
+        _fundAndSchedule(Pool.B, 86400e18, 100 days);
+        _stakeB(bob, stakeAmount);
+
+        vm.warp(block.timestamp + 50 days); // 排期只走了一半，剩余预算作为可清扫残值
+        _forceShutdown();
+        uint256 shutdownAt = core.shutdownAt();
+
+        core.crankCatchUpPool(Pool.A);
+        core.crankCatchUpPool(Pool.B);
+
+        // 制造实物缺口：余额少 5e18，但本金仍被覆盖
+        deal(address(tokenB), address(core), tokenB.balanceOf(address(core)) - deficit);
+        assertGe(tokenB.balanceOf(address(core)), core.getPool(Pool.B).totalStaked, "principal still covered");
+
+        // 1) 停机下本金优先：缺口不阻断退本
+        vm.prank(bob);
+        core.withdrawB(stakeAmount);
+        assertEq(tokenB.balanceOf(bob), stakeAmount, "principal fully returned");
+        assertEq(core.getPool(Pool.A).totalStaked + core.getPool(Pool.B).totalStaked, 0, "everyone exited");
+        (, uint256 bobRewards,) = core.userInfoB(bob);
+        assertGt(bobRewards, 0, "rewards retained after exit");
+
+        // 2) 宽限期差 1 秒：仍拒绝（时间条件，不是 StillStaked）
+        vm.warp(shutdownAt + core.SHUTDOWN_GRACE_PERIOD() - 1);
+        vm.prank(alice);
+        vm.expectRevert(DualPoolRewardEngine.GracePeriodNotMet.selector);
+        core.forceShutdownFinalize();
+
+        // 3) 宽限期恰好满：finalize 成功，远早于 1095 天
+        vm.warp(shutdownAt + core.SHUTDOWN_GRACE_PERIOD());
+        assertLt(block.timestamp, shutdownAt + core.SHUTDOWN_DEADLOCK_BYPASS());
+        vm.prank(alice);
+        core.forceShutdownFinalize();
+
+        assertTrue(core.shutdownFinalized(), "protocol finalized");
+        assertEq(core.writtenOffB(), deficit, "deficit written down on residual side only");
+
+        // 4) finalize 后用户的奖励债权仍足额可领
+        vm.prank(bob);
+        core.claimB();
+        assertEq(tokenB.balanceOf(bob), stakeAmount + bobRewards, "booked rewards still claimable");
+    }
+
     function testNormalWithdrawBRevertsWithRewardDeficit() public {
         uint256 stakeAmount = 100e18;
         _fundAndSchedule(Pool.B, 86400e18, 100 days);

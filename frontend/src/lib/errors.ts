@@ -27,6 +27,18 @@ const MESSAGES: Record<string, string> = {
   FeeExceedsCap: "代币转账税超过协议上限",
   PrincipalDeficit: "合约本金余额异常，操作已被保护性拒绝",
   InvariantViolation: "账本校验失败，操作已被保护性拒绝",
+  // 账本保护类：正常使用不会遇到，出现说明协议账目异常，交易被保护性拒绝
+  InsufficientPending: "协议待付奖励账目不足，领取已被保护性拒绝，请联系运维",
+  InsufficientBooked: "协议奖励账本不一致，领取已被保护性拒绝，请联系运维",
+  InsufficientCoverage: "质押后合约余额不足以覆盖全部本金，操作已被保护性拒绝",
+  InvalidStakeTimestamp: "质押时间记录异常，无法计算手续费，请联系运维",
+  // 代币转账类：通常是代币合约有特殊扣款或转账税行为
+  PayerDeductionMismatch: "钱包实际扣款与输入数量不一致，该代币可能有特殊扣款机制，交易已拒绝",
+  ReceivedExceedsAmount: "合约实际到账数量异常（为 0 或多于转出数量），交易已拒绝",
+  VaultDebitMismatch: "合约实际转出数量与应付数量不一致，转账已拒绝",
+  InvalidNetReceived: "到账数量异常（为 0 或多于转出数量），转账已拒绝",
+  // 运维
+  RepauseCooldownActive: "解除暂停后 48 小时内不能再次暂停",
   ERC20InsufficientBalance: "钱包余额不足",
   ERC20InsufficientAllowance: "授权额度不足，请先授权",
 };

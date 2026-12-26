@@ -2321,6 +2321,37 @@ export const dualPoolAbi = [
   },
   {
     "type": "event",
+    "name": "RewardRateCapped",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "uint8",
+        "indexed": true,
+        "internalType": "enum Pool"
+      },
+      {
+        "name": "requestedRate",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "appliedRate",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "carriedOver",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "RewardReanchored",
     "inputs": [
       {

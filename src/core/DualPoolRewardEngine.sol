@@ -104,6 +104,10 @@ abstract contract DualPoolRewardEngine is DualPoolStorageLayout, Pausable {
         Pool indexed pool, bool wasActive, uint256 duration, uint256 newRate, uint256 time, uint256 newPeriodFinish
     );
 
+    /// @notice reanchorRewards 推算出的速率超过上限、被截断时发出（评审 N3，PRD §4.5）。
+    ///         carriedOver 留在 availableRewards 中，本窗口不发放，可由下一期排出。
+    event RewardRateCapped(Pool indexed pool, uint256 requestedRate, uint256 appliedRate, uint256 carriedOver);
+
     event OrphanTrimmed(Pool indexed pool, uint256 pendingBefore, uint256 pendingAfter, uint256 trimmed, uint256 time);
 
     event ShutdownResidualSwept(

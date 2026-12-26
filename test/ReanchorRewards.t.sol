@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
+import {Vm} from "forge-std/Vm.sol";
 import {BaseTest} from "./BaseTest.sol";
 import {Pool, PoolInfo} from "../src/StakeTypes.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
@@ -300,6 +301,90 @@ contract ReanchorRewardsTest is BaseTest {
         );
         vm.prank(address(facade));
         newCore.reanchorRewards(Pool.A);
+    }
+
+    // ── 评审 N3：速率上限策略 ─────────────────────────────────────────────
+    // scheduleRewards 的时长由治理填写，超 cap 回滚；reanchorRewards 无参数、速率由链上状态推算，
+    // 超 cap 时截断并发出 RewardRateCapped，多出的预算留在 availableRewards（PRD §4.5）。
+
+    function _fundA(DualPoolStaking c, uint256 amount) internal {
+        deal(address(tokenB), ops, amount);
+        vm.startPrank(ops);
+        tokenB.approve(address(c), amount);
+        c.fundRewards(Pool.A, amount);
+        vm.stopPrank();
+    }
+
+    /// N3-1：预算 > maxRate × MAX_REWARD_DURATION 时，scheduleRewards 用最长时长也排不出来。
+    function testScheduleRevertsWhenBudgetExceedsMaxRateTimesMaxDuration() public {
+        (DualPoolStaking newCore, DualPoolStakingAdmin facade) = _deployWithFacade();
+        uint256 maxRate = newCore.maxRewardRateA();
+        _fundA(newCore, maxRate * 365 days * 2);
+
+        vm.prank(address(facade));
+        vm.expectRevert(DualPoolAdminModule.InvalidRate.selector);
+        newCore.scheduleRewards(Pool.A, 365 days);
+    }
+
+    /// N3-2：同样的大预算，过期窗 reanchor 成功：速率取 cap、时长取 365 天、发出截断事件、余额留在预算。
+    function testReanchorCapsLargeBudgetAndEmitsRewardRateCapped() public {
+        (DualPoolStaking newCore, DualPoolStakingAdmin facade) = _deployWithFacade();
+        uint256 maxRate = newCore.maxRewardRateA();
+        uint256 budget = maxRate * 365 days * 2;
+        _fundA(newCore, budget);
+
+        vm.expectEmit(true, false, false, true, address(newCore));
+        emit DualPoolRewardEngine.RewardRateCapped(Pool.A, maxRate * 2, maxRate, maxRate * 365 days);
+        vm.prank(address(facade));
+        newCore.reanchorRewards(Pool.A);
+
+        PoolInfo memory p = newCore.getPool(Pool.A);
+        assertEq(p.rewardRate, maxRate);
+        assertEq(p.periodFinish, block.timestamp + 365 days);
+        assertEq(p.availableRewards, budget, "budget must stay intact; excess carries over");
+    }
+
+    /// N3-3：活跃窗截断同样发出 RewardRateCapped，且结束时间不变。
+    function testReanchorActiveWindowClampEmitsRewardRateCapped() public {
+        (DualPoolStaking newCore, DualPoolStakingAdmin facade) = _deployWithFacade();
+        uint256 maxRate = newCore.maxRewardRateA();
+        _fundA(newCore, maxRate * 10 days);
+
+        vm.prank(address(facade));
+        newCore.scheduleRewards(Pool.A, 10 days);
+
+        vm.warp(block.timestamp + 5 days);
+
+        PoolInfo memory beforeP = newCore.getPool(Pool.A);
+        uint256 remaining = beforeP.periodFinish - block.timestamp;
+        uint256 requested = beforeP.availableRewards / remaining;
+        assertGt(requested, maxRate);
+
+        vm.expectEmit(true, false, false, true, address(newCore));
+        emit DualPoolRewardEngine.RewardRateCapped(
+            Pool.A, requested, maxRate, beforeP.availableRewards - maxRate * remaining
+        );
+        vm.prank(address(facade));
+        newCore.reanchorRewards(Pool.A);
+
+        PoolInfo memory afterP = newCore.getPool(Pool.A);
+        assertEq(afterP.rewardRate, maxRate);
+        assertEq(afterP.periodFinish, beforeP.periodFinish);
+    }
+
+    /// N3-4：未超 cap 时不发出 RewardRateCapped。
+    function testReanchorWithinCapDoesNotEmitRewardRateCapped() public {
+        (DualPoolStaking newCore, DualPoolStakingAdmin facade) = _deployWithFacade();
+        _fundA(newCore, 864e18);
+
+        vm.recordLogs();
+        vm.prank(address(facade));
+        newCore.reanchorRewards(Pool.A);
+
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i = 0; i < logs.length; i++) {
+            assertTrue(logs[i].topics[0] != DualPoolRewardEngine.RewardRateCapped.selector);
+        }
     }
 
     function _reanchorCapacityHarness(uint256 budget)

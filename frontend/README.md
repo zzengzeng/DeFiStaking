@@ -8,7 +8,8 @@ Next.js 16 (App Router) + wagmi 2 + viem + RainbowKit + TanStack Query + Tailwin
 # 终端 1：本地链
 anvil --block-time 2
 
-# 终端 2（仓库根目录）：部署代币 + 协议 + 注资 + 经 48h 时间锁排期奖励，并写入 frontend/.env.local
+# 终端 2（仓库根目录）：部署代币 + 协议 + 注资 + 经 48h 时间锁排期奖励，
+# 并写入 deployments/31337.json 和 frontend/.env.local
 bash script/local-demo.sh 0x你的钱包地址   # 地址可省略
 
 # 终端 3
@@ -24,7 +25,7 @@ npm run dev
 
 | 路径 | 作用 |
 | --- | --- |
-| `src/config` | 链、钱包、合约地址（只需配置 Core 地址，代币地址从链上读） |
+| `src/config` | 链、钱包配置；Core 地址和部署区块来自自动生成的 `deployments.generated.ts`，代币地址从链上读 |
 | `src/abi` | 由 `scripts/gen-abi.mjs` 生成：Core ABI + 各模块的 error / event |
 | `src/hooks/useProtocol.ts` | 3 组 multicall 读取全局 / 代币 / 用户状态，4 秒刷新 |
 | `src/hooks/useTx.ts` | 发交易统一流程：模拟 → 钱包签名 → 等待上链 → 刷新数据，带 toast |
@@ -37,27 +38,26 @@ npm run dev
 | `src/lib/errors.ts` | 自定义 error → 中文提示 |
 | `src/components` | 页面组件 |
 
-## 环境变量
+## 配置
 
-前端不读取 `deployments/*.json`，所有配置都来自环境变量（本地为 `.env.local`，模板见 `.env.local.example`；托管平台上就在平台后台配置）。`NEXT_PUBLIC_*` 变量在**构建时**写入页面，修改后必须重新构建和发布才会生效。
+前端的配置分两类，来源不同：
+
+- **Core 地址和部署区块**：只来自 `deployments/<chainId>.json`，**不用手动配置**。`npm install` / `npm run dev` / `npm run build` 前会自动执行 `scripts/sync-deployments.mjs`，从 `../deployments/` 生成 `src/config/deployments.generated.ts`。目标是测试网而清单缺失时，构建会直接失败。
+- **其余配置**：来自环境变量（本地为 `.env.local`，模板见 `.env.local.example`；托管平台上在平台后台配置）。`NEXT_PUBLIC_*` 变量在**构建时**写入页面，修改后必须重新构建和发布才会生效。
 
 | 变量 | 必填 | 取值来源 |
 |---|---|---|
-| `NEXT_PUBLIC_CHAIN` | 是 | `local` 或 `sepolia`，要和清单的 `chainId` 对应（31337 / 11155111） |
+| `NEXT_PUBLIC_CHAIN` | 是 | `local` 或 `sepolia`，决定读取哪份清单（31337 / 11155111） |
 | `NEXT_PUBLIC_RPC_URL` | 测试网必填 | 自己的 RPC 节点 |
 | `NEXT_PUBLIC_LOGS_RPC_URL` | 主 RPC 是 Alchemy 免费版时必填 | 支持大范围 `eth_getLogs` 的节点 |
 | `NEXT_PUBLIC_WC_PROJECT_ID` | 测试网必填 | WalletConnect projectId |
 | `NEXT_PUBLIC_ENABLE_FAUCET` | 否 | 测试网填 `true` |
 
-Core 地址和部署区块**不用配置**：`npm run dev` / `build` 前会自动从 `../deployments/<chainId>.json` 生成 `src/config/deployments.generated.ts`。目标是测试网而清单缺失时构建会直接失败。
-
-重新部署后的发布流程：部署脚本更新清单 → 提交清单 → 重新构建发布前端 → 打开治理页，能看到刚排期的提案即说明前后端一致。
-
 ### 重新部署后的发布前核对
 
-重新部署合约后，清单会自动更新，前端变量不会跟着变。发布前逐项确认三者指向同一次部署：
+发布流程：部署脚本更新清单 → 提交清单 → 重新构建并发布前端。清单更新后，前端要重新构建才会用上新地址。发布前逐项确认清单、链上合约和前端构建指向同一次部署：
 
-1. **变量与清单一致**：确认 deployments/<chainId>.json 是这次部署生成的、已经提交。
+1. **清单是这次部署生成的**：确认 `deployments/<chainId>.json` 是这次部署生成的，并且已经提交。
 2. **地址上确实有合约**：`cast code <core地址> --rpc-url <RPC>` 返回的不是 `0x`。
 3. **重新构建**：重新执行 `npm run build`，或在托管平台上重新部署。
 4. **上线后验证**：打开治理页，能看到刚用 `Propose.s.sol` 排期的提案，就说明前端和脚本连的是同一套合约。

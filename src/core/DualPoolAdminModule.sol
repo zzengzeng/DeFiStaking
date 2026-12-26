@@ -108,6 +108,8 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         emit MinEarlyExitAmountBUpdated(old, newMinEarlyExitAmountB, block.timestamp);
     }
 
+    /// @dev 速率上限策略（评审 N3，PRD §4.5）：duration 由治理填写，超 cap 直接回滚 InvalidRate，
+    ///      让治理自行调整参数。预算 > maxRate × MAX_REWARD_DURATION 时任何时长都会回滚，应改用 reanchorRewards。
     function scheduleRewards(Pool pool, uint256 duration) external override onlyDelegateCall {
         if (emergencyMode || shutdownMode) revert WrongState();
 
@@ -298,6 +300,8 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         _assertInvariantB();
     }
 
+    /// @dev 速率上限策略（评审 N3，PRD §4.5）：本入口无可调参数，速率由链上状态推算；
+    ///      超 cap 时截断到 cap 并发出 RewardRateCapped，多出的预算留在 availableRewards。
     function reanchorRewards(Pool pool) external override onlyDelegateCall {
         if (emergencyMode || shutdownMode) revert WrongState();
 
@@ -317,6 +321,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         uint256 maxRate = _maxRewardRate(pool);
         uint256 newRate;
         uint256 duration;
+        uint256 requestedRate; // 截断前的速率；微排放分支保持 0，不会触发 RewardRateCapped
         bool wasActive = remainingTime > 0;
 
         if (remainingTime > 0) {
@@ -327,6 +332,7 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
                 poolInfo.lastUpdateTime = time;
                 poolInfo.periodFinish = time + duration;
             } else {
+                requestedRate = rawRate;
                 newRate = rawRate > maxRate ? maxRate : rawRate;
                 duration = remainingTime;
             }
@@ -337,7 +343,8 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
             } else {
                 duration = Math.min(MAX_REWARD_DURATION, Math.max(MIN_REWARD_DURATION, Math.ceilDiv(budget, maxRate)));
 
-                newRate = Math.min(maxRate, budget / duration);
+                requestedRate = budget / duration;
+                newRate = Math.min(maxRate, requestedRate);
             }
 
             if (newRate == 0) revert InvalidRate();
@@ -351,6 +358,9 @@ contract DualPoolAdminModule is DualPoolBase, IDualPoolAdminModule, DelegateCall
         poolInfo.rewardRate = newRate;
 
         emit RewardReanchored(pool, wasActive, duration, newRate, time, poolInfo.periodFinish);
+        if (requestedRate > newRate) {
+            emit RewardRateCapped(pool, requestedRate, newRate, budget - newRate * duration);
+        }
     }
 
     function forceShutdownFinalize() external override onlyDelegateCall {

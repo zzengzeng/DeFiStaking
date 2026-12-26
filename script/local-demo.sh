@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 本地演示环境：在 anvil 上部署测试代币 + 整套协议，注资并通过 48h Timelock 排期奖励，
-# 最后把 Core 地址写入 frontend/.env.local。
+# 最后写入 deployments/31337.json（Core 地址与部署区块），并生成 frontend/.env.local（链与 RPC 配置）。
 #
 # 用法（仓库根目录）：
 #   1. 另开一个终端：anvil --block-time 2
